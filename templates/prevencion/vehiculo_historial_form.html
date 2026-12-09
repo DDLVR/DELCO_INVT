@@ -1,0 +1,88 @@
+{% extends 'base.html' %}
+
+{% block title %}Historial {{ vehiculo.patente }} · Prevención{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4 delco-catalogo" style="max-width: 900px;">
+  <div class="delco-catalogo-hero mb-3">
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
+      <div>
+        <p class="delco-catalogo-kicker mb-1">Prevención · Vehículos · {{ vehiculo.patente }}</p>
+        <h1 class="h3 mb-1">Registrar en el historial</h1>
+        <p class="text-muted mb-0">{{ vehiculo }}</p>
+      </div>
+      <div class="delco-action-bar">
+        <a href="{% url 'prevencion:vehiculo_detalle' vehiculo.pk %}" class="delco-action-btn is-help">
+          <span class="delco-action-btn-icon"><i class="bi bi-arrow-left"></i></span>
+          Volver
+        </a>
+      </div>
+    </div>
+  </div>
+
+  {% if mantencion %}
+  <div class="alert alert-warning d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <span><i class="bi bi-tools me-1"></i>En mantención desde el {{ mantencion.fecha|date:"d-m-Y" }}: {{ mantencion.detalle|truncatechars:80 }}</span>
+    <a href="{% url 'prevencion:vehiculo_mantencion_devolver' vehiculo.pk mantencion.pk %}" class="btn btn-sm btn-warning">Registrar devolución</a>
+  </div>
+  {% endif %}
+
+  <form method="post" enctype="multipart/form-data" class="card delco-panel-card" id="historialForm" novalidate>
+    {% csrf_token %}
+    <div class="card-body">
+      {% for error in form.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
+      <div class="row g-3 mb-3">
+        <div class="col-md-6">{% include 'prevencion/_campo.html' with campo=form.tipo %}</div>
+        <div class="col-md-3">{% include 'prevencion/_campo.html' with campo=form.fecha %}</div>
+        <div class="col-md-3">{% include 'prevencion/_campo.html' with campo=form.kilometraje %}</div>
+        <div class="col-md-6" data-para="ASIGNACION INCIDENCIA">
+          <label class="form-label" for="{{ form.conductor.id_for_label }}" data-para="ASIGNACION">Conductor</label>
+          <label class="form-label" for="{{ form.conductor.id_for_label }}" data-para="INCIDENCIA">Responsable *</label>
+          {{ form.conductor }}
+          {% for error in form.conductor.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+          <div class="form-text" data-para="ASIGNACION">El vehículo queda a cargo de esta persona (o sin conductor).</div>
+          <div class="form-text" data-para="INCIDENCIA">Persona responsable de la incidencia (quién conducía o a cargo).</div>
+        </div>
+        <div class="col-md-3" data-para="REVISION">{% include 'prevencion/_campo.html' with campo=form.resultado %}</div>
+        <div class="col-md-3" data-para="REVISION">{% include 'prevencion/_campo.html' with campo=form.revision_vence %}</div>
+        <div class="col-12">
+          {% include 'prevencion/_campo.html' with campo=form.detalle %}
+          <div class="form-text" data-para="MANTENCION">Indica por qué se envía a mantención y a qué taller. El vehículo quedará «En mantención» hasta que registres su devolución.</div>
+          <div class="form-text" data-para="INCIDENCIA">Qué pasó, dónde y consecuencias (choque, falla, multa, robo…).</div>
+          <div class="form-text" data-para="REVISION">Observaciones de la planta de revisión; si fue rechazada, el motivo.</div>
+        </div>
+        <div class="col-12" data-para="INCIDENCIA">
+          <div class="fw-semibold small mb-2">Fotos de la incidencia</div>
+          <p class="small text-muted mb-2">Hasta 3 fotos (JPG, PNG o WEBP, máximo 10 MB cada una). Desde el celular puedes tomarlas con la cámara.</p>
+          <div class="row g-2">
+            <div class="col-md-4">{% include 'prevencion/_campo.html' with campo=form.foto_1 %}</div>
+            <div class="col-md-4">{% include 'prevencion/_campo.html' with campo=form.foto_2 %}</div>
+            <div class="col-md-4">{% include 'prevencion/_campo.html' with campo=form.foto_3 %}</div>
+          </div>
+        </div>
+      </div>
+      <div class="d-flex gap-2">
+        <button type="submit" class="btn btn-primary">Guardar en el historial</button>
+        <a href="{% url 'prevencion:vehiculo_detalle' vehiculo.pk %}" class="btn btn-outline-secondary">Cancelar</a>
+      </div>
+    </div>
+  </form>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+  var form = document.getElementById('historialForm');
+  if (!form) return;
+  var tipo = form.querySelector('[name="tipo"]');
+  function pintar() {
+    form.querySelectorAll('[data-para]').forEach(function (el) {
+      el.classList.toggle('d-none', el.getAttribute('data-para').split(' ').indexOf(tipo.value) === -1);
+    });
+  }
+  tipo.addEventListener('change', pintar);
+  pintar();
+})();
+</script>
+{% endblock %}

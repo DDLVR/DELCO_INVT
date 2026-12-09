@@ -1,0 +1,89 @@
+{% extends 'base.html' %}
+
+{% block title %}Subir planilla EPP · Prevención{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4 delco-catalogo" style="max-width: 900px;">
+  <div class="delco-catalogo-hero mb-3">
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
+      <div>
+        <p class="delco-catalogo-kicker mb-1">Prevención · EPP</p>
+        <h1 class="h3 mb-1">Subir planilla de EPP</h1>
+        <p class="text-muted mb-0">Carga varios artículos de una vez con el mismo formato del listado de prevención.</p>
+      </div>
+      <div class="delco-action-bar">
+        <a href="{% url 'prevencion:epp_plantilla' %}" class="delco-action-btn is-full">
+          <span class="delco-action-btn-icon"><i class="bi bi-download"></i></span>
+          Descargar plantilla
+        </a>
+        <a href="{% url 'prevencion:epp' %}" class="delco-action-btn is-help">
+          <span class="delco-action-btn-icon"><i class="bi bi-arrow-left"></i></span>
+          Volver
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <div class="card delco-panel-card mb-3">
+    <div class="card-body">
+      <ol class="mb-0 ps-3">
+        <li class="mb-2"><span class="delco-formato-paso-num">1</span> <strong>Descarga</strong> la plantilla Excel (ya trae las columnas del listado).</li>
+        <li class="mb-2"><span class="delco-formato-paso-num">2</span> <strong>Rellena</strong> una fila por artículo desde la fila 2. Obligatorios: Categoría y EPP / accesorio.</li>
+        <li class="mb-0"><span class="delco-formato-paso-num">3</span> <strong>Sube</strong> el .xlsx o .csv. Si hay «Cantidad compra», se ingresa el stock automáticamente.</li>
+      </ol>
+    </div>
+  </div>
+
+  <form method="post" enctype="multipart/form-data" class="card delco-panel-card" novalidate>
+    {% csrf_token %}
+    <div class="card-body">
+      {% for error in form.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
+      <div class="row g-3">
+        <div class="col-12">
+          <label class="form-label" for="{{ form.archivo.id_for_label }}">{{ form.archivo.label }}</label>
+          <div class="delco-import-file-zone">
+            <i class="bi bi-file-earmark-excel fs-3 text-success"></i>
+            <div class="flex-grow-1">
+              {{ form.archivo }}
+              {% if form.archivo.help_text %}<div class="form-text">{{ form.archivo.help_text }}</div>{% endif %}
+              {% for error in form.archivo.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+            </div>
+          </div>
+        </div>
+        <div class="col-md-8">{% include 'prevencion/_campo.html' with campo=form.fuente_listado %}</div>
+      </div>
+      <div class="d-flex flex-wrap gap-2 mt-3">
+        <button type="submit" class="btn btn-primary"><i class="bi bi-upload me-1"></i>Importar planilla</button>
+        <a href="{% url 'prevencion:epp_plantilla' %}" class="btn btn-outline-success"><i class="bi bi-download me-1"></i>Descargar plantilla</a>
+        <a href="{% url 'prevencion:epp_crear' %}" class="btn btn-outline-secondary">Crear uno a uno</a>
+      </div>
+    </div>
+  </form>
+
+  {% if resultado %}
+  <div class="card delco-panel-card mt-3">
+    <div class="card-body">
+      <div class="fw-semibold mb-2">Resultado de la importación</div>
+      <div class="d-flex flex-wrap gap-3 mb-2">
+        <span class="badge text-bg-success">{{ resultado.creados }} creados</span>
+        <span class="badge text-bg-primary">{{ resultado.actualizados }} actualizados</span>
+        {% if resultado.omitidos %}<span class="badge text-bg-warning">{{ resultado.omitidos }} con error</span>{% endif %}
+      </div>
+      {% if resultado.errores %}
+      <div class="table-responsive">
+        <table class="table table-sm mb-0">
+          <thead><tr><th>Fila</th><th>Motivo</th></tr></thead>
+          <tbody>
+            {% for err in resultado.errores %}
+            <tr><td>{{ err.fila }}</td><td class="small">{{ err.mensaje }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
+      <a href="{% url 'prevencion:epp' %}" class="btn btn-sm btn-outline-primary mt-2">Ver inventario</a>
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

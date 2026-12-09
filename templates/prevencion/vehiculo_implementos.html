@@ -1,0 +1,66 @@
+{% extends 'base.html' %}
+
+{% block title %}Implementos {{ vehiculo.patente }} · Prevención{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4 delco-catalogo" style="max-width: 980px;">
+  <div class="delco-catalogo-hero mb-3">
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
+      <div>
+        <p class="delco-catalogo-kicker mb-1">Prevención · Vehículos</p>
+        <h1 class="h3 mb-1">Implementos de seguridad · {{ vehiculo.patente }}</h1>
+        <p class="text-muted mb-0">{{ vehiculo }}{% if vehiculo.conductor %} · Conductor {{ vehiculo.conductor.nombre_interno }}{% endif %}</p>
+      </div>
+      <div class="delco-action-bar">
+        <a href="{% url 'prevencion:vehiculo_detalle' vehiculo.pk %}" class="delco-action-btn is-help">
+          <span class="delco-action-btn-icon"><i class="bi bi-arrow-left"></i></span>
+          Volver
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <form method="post" class="card delco-panel-card" id="implementosForm" novalidate>
+    {% csrf_token %}
+    <div class="card-body">
+      {% for error in form.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
+      <p class="small text-muted mb-3">Indica la cantidad que lleva el vehículo; 0 = no lo tiene.</p>
+      <div class="row g-3 mb-4">
+        {% for campo in campos %}
+        <div class="col-6 col-md-4 col-lg-3 d-flex flex-column justify-content-end">
+          {% include 'prevencion/_campo.html' %}
+        </div>
+        {% if campo.name == 'extintor' %}
+        <div class="col-6 col-md-4 col-lg-3 d-flex flex-column justify-content-end" data-extintor-vence>
+          <label class="form-label" for="{{ form.extintor_vence.id_for_label }}">Extintor vence *</label>
+          {{ form.extintor_vence }}
+          {% for error in form.extintor_vence.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+        </div>
+        {% endif %}
+        {% endfor %}
+      </div>
+      <div class="d-flex gap-2">
+        <button type="submit" class="btn btn-primary">Guardar implementos</button>
+          <a href="{% url 'prevencion:vehiculo_detalle' vehiculo.pk %}" class="btn btn-outline-secondary">Cancelar</a>
+      </div>
+    </div>
+  </form>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+  var form = document.getElementById('implementosForm');
+  if (!form) return;
+  var extintor = form.querySelector('[name="extintor"]');
+  function pintarExtintor() {
+    form.querySelectorAll('[data-extintor-vence]').forEach(function (el) {
+      el.classList.toggle('d-none', !(parseInt(extintor.value, 10) > 0));
+    });
+  }
+  extintor.addEventListener('input', pintarExtintor);
+  pintarExtintor();
+})();
+</script>
+{% endblock %}

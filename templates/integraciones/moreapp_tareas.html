@@ -836,6 +836,8 @@
   }
   actualizarSeleccionTareas();
 
+  // Primera consulta después de pintar el HTML; el sync ya no bloquea el listado.
+  window.setTimeout(function () { consultar(); }, 1500);
   var estadoTimer = window.setInterval(function () { consultar(); }, refreshSeconds * 1000);
   window.__delcoPageCleanup = window.__delcoPageCleanup || [];
   window.__delcoPageCleanup.push(function () {

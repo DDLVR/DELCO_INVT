@@ -394,7 +394,9 @@ def _payload_tarea(
 
 
 def _mensaje_error_tarea(exc: Exception) -> str:
-    text = str(exc)
+    from .moreapp_api import _redact_secrets
+
+    text = _redact_secrets(str(exc))
     lower = text.lower()
     if "no user has the necessary permissions" in lower:
         return (
@@ -662,8 +664,8 @@ def _contexto_destinatarios(request, *, para_asignar=False):
         context["usuarios"] = usuarios
         context["grupos"] = grupos
     except (MoreAppApiConfigError, MoreAppApiError) as exc:
-        context["error"] = str(exc)
-        messages.error(request, str(exc))
+        context["error"] = _mensaje_error_tarea(exc)
+        messages.error(request, _mensaje_error_tarea(exc))
     return context
 
 
@@ -744,17 +746,28 @@ def _payload_estado_tarea(tarea: MoreAppTareaEnviada, *, detalle: bool = False) 
 
 
 def _colas_conteo_tareas() -> Dict[str, int]:
+    from django.db.models import Count, Q
+
     ahora = timezone.now()
-    qs = MoreAppTareaEnviada.objects.all()
+    totales = MoreAppTareaEnviada.objects.aggregate(
+        pendientes=Count("id", filter=Q(estado=MoreAppTareaEnviada.ESTADO_PENDIENTE)),
+        en_campo=Count("id", filter=Q(estado=MoreAppTareaEnviada.ESTADO_ASIGNADA)),
+        completadas=Count("id", filter=Q(estado=MoreAppTareaEnviada.ESTADO_COMPLETADA)),
+        errores=Count("id", filter=Q(estado=MoreAppTareaEnviada.ESTADO_ERROR)),
+        vencidas=Count(
+            "id",
+            filter=Q(
+                estado=MoreAppTareaEnviada.ESTADO_ASIGNADA,
+                fecha_limite__lt=ahora,
+            ),
+        ),
+    )
     return {
-        "pendientes": qs.filter(estado=MoreAppTareaEnviada.ESTADO_PENDIENTE).count(),
-        "en_campo": qs.filter(estado=MoreAppTareaEnviada.ESTADO_ASIGNADA).count(),
-        "completadas": qs.filter(estado=MoreAppTareaEnviada.ESTADO_COMPLETADA).count(),
-        "errores": qs.filter(estado=MoreAppTareaEnviada.ESTADO_ERROR).count(),
-        "vencidas": qs.filter(
-            estado=MoreAppTareaEnviada.ESTADO_ASIGNADA,
-            fecha_limite__lt=ahora,
-        ).count(),
+        "pendientes": int(totales.get("pendientes") or 0),
+        "en_campo": int(totales.get("en_campo") or 0),
+        "completadas": int(totales.get("completadas") or 0),
+        "errores": int(totales.get("errores") or 0),
+        "vencidas": int(totales.get("vencidas") or 0),
     }
 
 
@@ -1034,13 +1047,10 @@ def _render_tareas_list(request, extra: Optional[Dict[str, Any]] = None, *, lote
     from .moreapp_tareas_ciclo import (
         conteos_alertas_tareas,
         intervalo_auto_sync_tareas,
-        sincronizar_tareas_si_corresponde,
     )
 
-    try:
-        sincronizar_tareas_si_corresponde()
-    except Exception:
-        pass
+    # No sincronizar MoreApp aquí: bloquea el HTML (timeout/500 en producción).
+    # El sondeo AJAX (/estado/) actualiza estados en segundo plano.
 
     context["tareas_aviso"] = conteos_alertas_tareas(getattr(request, "user", None))
     filtros = _filtros_get(request)
@@ -1215,7 +1225,7 @@ def tareas_sincronizar_view(request):
     try:
         stats = sincronizar_tareas_desde_api()
     except (MoreAppApiConfigError, MoreAppApiError) as exc:
-        messages.error(request, str(exc))
+        messages.error(request, _mensaje_error_tarea(exc))
         return redirect("moreapp_tareas_list")
     if stats.get("completadas"):
         messages.success(
@@ -1359,7 +1369,7 @@ def tareas_estado_view(request):
                     sincronizar_tareas_desde_api()
                 except (MoreAppApiConfigError, MoreAppApiError) as exc:
                     return JsonResponse(
-                        {"ok": False, "aviso": {"tipo": "danger", "mensaje": str(exc)}},
+                        {"ok": False, "aviso": {"tipo": "danger", "mensaje": _mensaje_error_tarea(exc)}},
                         status=400,
                     )
             else:
@@ -1374,7 +1384,7 @@ def tareas_estado_view(request):
                     result = revisar_tarea_desde_api(tarea) or {}
                     tarea.refresh_from_db()
                 except (MoreAppApiConfigError, MoreAppApiError) as exc:
-                    result = {"error": str(exc)}
+                    result = {"error": _mensaje_error_tarea(exc)}
             payload = {
                 "ok": True,
                 "tarea": _payload_estado_tarea(tarea, detalle=True),
@@ -1394,7 +1404,7 @@ def tareas_estado_view(request):
                 stats = sincronizar_tareas_desde_api() or {}
             except (MoreAppApiConfigError, MoreAppApiError) as exc:
                 return JsonResponse(
-                    {"ok": False, "aviso": {"tipo": "danger", "mensaje": str(exc)}},
+                    {"ok": False, "aviso": {"tipo": "danger", "mensaje": _mensaje_error_tarea(exc)}},
                     status=400,
                 )
             cache.set(
@@ -1470,18 +1480,7 @@ def tarea_detalle_view(request, pk: int):
     from .moreapp_tareas_ciclo import intervalo_auto_sync_tareas
 
     refresh_seconds = intervalo_auto_sync_tareas()
-    if tarea.estado == MoreAppTareaEnviada.ESTADO_ASIGNADA and (tarea.task_id or "").strip():
-        reciente = False
-        if tarea.ultima_sync:
-            reciente = (timezone.now() - tarea.ultima_sync).total_seconds() < refresh_seconds
-        if not reciente:
-            try:
-                from .moreapp_tareas_ciclo import revisar_tarea_desde_api
-
-                revisar_tarea_desde_api(tarea)
-                tarea.refresh_from_db()
-            except (MoreAppApiConfigError, MoreAppApiError):
-                pass
+    # No consultar MoreApp al abrir el detalle: el sondeo AJAX actualiza el estado.
     tarea.grupos_nombres = _nombres_grupos_guardados(tarea.grupos)
     anotar_destinatarios_visibles([tarea])
     registro = tarea.integracion
@@ -1673,7 +1672,7 @@ def tarea_campos_view(request, form_id: str):
             campos = _extract_version_fields(formulario)
         return JsonResponse({"ok": True, "campos": _campos_precargables(campos)})
     except (MoreAppApiConfigError, MoreAppApiError) as exc:
-        return JsonResponse({"ok": False, "error": str(exc), "campos": []}, status=400)
+        return JsonResponse({"ok": False, "error": _mensaje_error_tarea(exc), "campos": []}, status=400)
 
 
 @require_http_methods(["GET", "POST"])
@@ -1712,13 +1711,14 @@ def tarea_crear_view(request):
         context["usuarios"] = usuarios
         context["grupos"] = grupos
     except (MoreAppApiConfigError, MoreAppApiError) as exc:
-        context["error"] = str(exc)
+        msg = _mensaje_error_tarea(exc)
+        context["error"] = msg
         if request.method == "POST" and es_ajax(request):
             return JsonResponse(
-                {"success": False, "ok": False, "message": str(exc), "error": str(exc)},
+                {"success": False, "ok": False, "message": msg, "error": msg},
                 status=400,
             )
-        messages.error(request, str(exc))
+        messages.error(request, msg)
         return render(request, "integraciones/moreapp_tarea_crear.html", context)
 
     if request.method != "POST":
@@ -2102,7 +2102,7 @@ def tarea_lote_clientes_view(request):
     try:
         form_id = assert_safe_id(form_id, "formId")
     except MoreAppApiConfigError as exc:
-        messages.error(request, str(exc))
+        messages.error(request, _mensaje_error_tarea(exc))
         return _render_tareas_list(request, context, lote_modal="clientes")
 
     limite = _dt_from_local(context["fecha_limite"])
@@ -2216,7 +2216,7 @@ def tarea_lote_listado_view(request):
                     "cliente": str(fila["cantidad"]),
                     "ok": False,
                     "precarga": False,
-                    "error": str(exc),
+                    "error": _mensaje_error_tarea(exc),
                 }
             )
             continue

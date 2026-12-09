@@ -1,0 +1,195 @@
+{% extends 'base.html' %}
+
+{% block title %}{% if articulo %}{{ articulo.nombre }}{% else %}Nuevo artículo EPP{% endif %} · Prevención{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4 delco-catalogo" style="max-width: 960px;">
+  <div class="delco-catalogo-hero mb-3">
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
+      <div>
+        <p class="delco-catalogo-kicker mb-1">Prevención · EPP</p>
+        <h1 class="h3 mb-1">{% if articulo %}{{ articulo.nombre }}{% else %}Nuevo artículo EPP{% endif %}</h1>
+        <p class="text-muted mb-0">
+          {% if articulo %}Edita los datos del artículo por bloques.{% else %}
+          Completa por pasos, o <a href="{% url 'prevencion:epp_importar' %}">sube la planilla</a> si tienes varios de una vez.
+          {% endif %}
+        </p>
+      </div>
+      <div class="delco-action-bar">
+        {% if not articulo %}
+        <a href="{% url 'prevencion:epp_importar' %}" class="delco-action-btn is-import">
+          <span class="delco-action-btn-icon"><i class="bi bi-file-earmark-excel"></i></span>
+          Subir planilla
+        </a>
+        {% endif %}
+        <a href="{% url 'prevencion:epp' %}" class="delco-action-btn is-help">
+          <span class="delco-action-btn-icon"><i class="bi bi-arrow-left"></i></span>
+          Volver
+        </a>
+      </div>
+    </div>
+  </div>
+
+  {% if not articulo %}
+  <div class="row g-3 mb-3">
+    <div class="col-md-6">
+      <div class="card delco-panel-card h-100 border-primary">
+        <div class="card-body">
+          <div class="fw-semibold mb-1"><i class="bi bi-ui-checks-grid me-1"></i>Uno a uno</div>
+          <p class="small text-muted mb-0">Formulario por pasos: identificación, compra, certificación y stock.</p>
+        </div>
+      </div>
+    </div>
+    <div class="col-md-6">
+      <a href="{% url 'prevencion:epp_importar' %}" class="card delco-panel-card h-100 text-decoration-none text-body">
+        <div class="card-body">
+          <div class="fw-semibold mb-1"><i class="bi bi-file-earmark-arrow-up me-1"></i>Varios desde planilla</div>
+          <p class="small text-muted mb-0">Descarga la plantilla, rellénala y súbela. Ideal si ya tienes el Excel.</p>
+        </div>
+      </a>
+    </div>
+  </div>
+  {% endif %}
+
+  <form method="post" class="card delco-panel-card" id="eppFormPasos" data-epp-pasos novalidate>
+    {% csrf_token %}
+    <div class="card-body">
+      {% for error in form.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
+
+      <p class="small text-muted" data-paso-status>1. Identificación del artículo</p>
+      <ol class="delco-tarea-pasos" aria-label="Pasos del artículo">
+        <li data-paso-marca="1" class="is-actual">Identificación</li>
+        <li data-paso-marca="2">Compra</li>
+        <li data-paso-marca="3">Certificación</li>
+        <li data-paso-marca="4">Stock y notas</li>
+      </ol>
+
+      <section class="delco-import-section delco-tarea-paso" data-paso="1">
+        <div class="delco-import-section-label">1. Identificación</div>
+        <div class="row g-3">
+          <div class="col-md-8">{% include 'prevencion/_campo.html' with campo=form.nombre %}</div>
+          <div class="col-md-4">{% include 'prevencion/_campo.html' with campo=form.categoria %}</div>
+          <div class="col-md-4">{% include 'prevencion/_campo.html' with campo=form.unidad %}</div>
+          <div class="col-md-8">{% include 'prevencion/_campo.html' with campo=form.marca_modelo %}</div>
+          <div class="col-md-6">{% include 'prevencion/_campo.html' with campo=form.tallas %}</div>
+          <div class="col-md-6">{% include 'prevencion/_campo.html' with campo=form.lote_codigo %}</div>
+        </div>
+      </section>
+
+      <section class="delco-import-section delco-tarea-paso" data-paso="2" hidden>
+        <div class="delco-import-section-label">2. Compra</div>
+        <div class="row g-3">
+          <div class="col-md-4">{% include 'prevencion/_campo.html' with campo=form.fecha_compra %}</div>
+          <div class="col-md-4">{% include 'prevencion/_campo.html' with campo=form.cantidad_comprada %}</div>
+          <div class="col-md-4">{% include 'prevencion/_campo.html' with campo=form.proveedor %}</div>
+          <div class="col-md-12">{% include 'prevencion/_campo.html' with campo=form.fuente_listado %}</div>
+        </div>
+      </section>
+
+      <section class="delco-import-section delco-tarea-paso" data-paso="3" hidden>
+        <div class="delco-import-section-label">3. Certificación y vencimiento</div>
+        <div class="row g-3">
+          <div class="col-md-6">{% include 'prevencion/_campo.html' with campo=form.certificacion %}</div>
+          <div class="col-md-3">{% include 'prevencion/_campo.html' with campo=form.fecha_certificacion %}</div>
+          <div class="col-md-3">{% include 'prevencion/_campo.html' with campo=form.fecha_vencimiento %}</div>
+          {% if articulo %}
+          <div class="col-12">
+            <span class="small text-muted me-2">Estado del vencimiento:</span>
+            {% with est=articulo.estado_vencimiento %}
+            <span class="badge text-bg-{{ est.clase }}">{{ est.etiqueta }}</span>
+            {% endwith %}
+            <span class="form-text d-block">Se calcula solo a partir de la fecha de vencimiento.</span>
+          </div>
+          {% else %}
+          <div class="col-12"><p class="form-text mb-0">El estado (vigente / por vencer / vencido) se calcula al guardar según la fecha de vencimiento.</p></div>
+          {% endif %}
+        </div>
+      </section>
+
+      <section class="delco-import-section delco-tarea-paso" data-paso="4" hidden>
+        <div class="delco-import-section-label">4. Observaciones y control de stock</div>
+        <div class="row g-3">
+          <div class="col-12">{% include 'prevencion/_campo.html' with campo=form.observaciones %}</div>
+          <div class="col-md-4">{% include 'prevencion/_campo.html' with campo=form.vida_util_meses %}</div>
+          <div class="col-md-4">{% include 'prevencion/_campo.html' with campo=form.stock_minimo %}</div>
+          <div class="col-md-4">{% include 'prevencion/_campo.html' with campo=form.activo %}</div>
+        </div>
+      </section>
+
+      <div class="d-flex flex-wrap gap-2 mt-3 delco-tarea-continuar">
+        <button type="button" class="btn btn-outline-secondary" data-paso-atras hidden>Atrás</button>
+        <button type="button" class="btn btn-primary" data-paso-seguir>Continuar</button>
+        <button type="submit" class="btn btn-primary" data-paso-enviar hidden>Guardar artículo</button>
+        <a href="{% url 'prevencion:epp' %}" class="btn btn-outline-secondary">Cancelar</a>
+      </div>
+    </div>
+  </form>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+  var form = document.getElementById('eppFormPasos');
+  if (!form) return;
+  var paso = 1;
+  var total = 4;
+  var textos = {
+    1: '1. Identificación del artículo',
+    2: '2. Datos de compra',
+    3: '3. Certificación y vencimiento',
+    4: '4. Observaciones y control de stock'
+  };
+  var status = form.querySelector('[data-paso-status]');
+  var btnAtras = form.querySelector('[data-paso-atras]');
+  var btnSeguir = form.querySelector('[data-paso-seguir]');
+  var btnEnviar = form.querySelector('[data-paso-enviar]');
+
+  function marcar() {
+    form.querySelectorAll('[data-paso]').forEach(function (sec) {
+      sec.hidden = Number(sec.getAttribute('data-paso')) !== paso;
+    });
+    form.querySelectorAll('[data-paso-marca]').forEach(function (li) {
+      var n = Number(li.getAttribute('data-paso-marca'));
+      li.classList.toggle('is-actual', n === paso);
+      li.classList.toggle('is-listo', n < paso);
+    });
+    if (status) status.textContent = textos[paso] || '';
+    btnAtras.hidden = paso <= 1;
+    btnSeguir.hidden = paso >= total;
+    btnEnviar.hidden = paso < total;
+  }
+
+  function validarPaso() {
+    var sec = form.querySelector('[data-paso="' + paso + '"]');
+    if (!sec) return true;
+    var ok = true;
+    sec.querySelectorAll('input, select, textarea').forEach(function (el) {
+      if (typeof el.checkValidity === 'function' && !el.checkValidity()) {
+        el.reportValidity();
+        ok = false;
+      }
+    });
+    return ok;
+  }
+
+  btnSeguir.addEventListener('click', function () {
+    if (!validarPaso()) return;
+    if (paso < total) { paso += 1; marcar(); }
+  });
+  btnAtras.addEventListener('click', function () {
+    if (paso > 1) { paso -= 1; marcar(); }
+  });
+
+  {% if form.errors %}
+  // Si hubo error de servidor, mostrar todos los pasos con error visibles: ir al primero con invalid-feedback
+  var conError = form.querySelector('.invalid-feedback, .is-invalid, .errorlist');
+  if (conError) {
+    var sec = conError.closest('[data-paso]');
+    if (sec) paso = Number(sec.getAttribute('data-paso')) || 1;
+  }
+  {% endif %}
+  marcar();
+})();
+</script>
+{% endblock %}

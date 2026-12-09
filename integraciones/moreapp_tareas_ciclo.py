@@ -406,7 +406,9 @@ def consultar_estado_tarea_api(tarea: MoreAppTareaEnviada, max_pages: int = 8) -
                 break
             page += 1
     except (MoreAppApiConfigError, MoreAppApiError) as exc:
-        result["error"] = str(exc)[:240]
+        from .moreapp_api import _redact_secrets
+
+        result["error"] = _redact_secrets(str(exc))[:240]
     return result
 
 
@@ -458,6 +460,15 @@ def sincronizar_tareas_si_corresponde(*, force: bool = False) -> Optional[Dict[s
 
 
 def sincronizar_tareas_desde_api(max_pages: int = 8) -> Dict[str, int]:
+    """Consulta MoreApp por formulario abierto.
+
+    Mismo comportamiento de siempre; solo corta si se pasa un tope opcional de segundos
+    (MOREAPP_TAREAS_SYNC_BUDGET_SECONDS) para no tumbar Passenger.
+    """
+    import time
+
+    from django.conf import settings
+
     from .moreapp_api import MoreAppApiConfigError, MoreAppApiError, list_form_tasks
 
     stats = {"revisadas": 0, "completadas": 0, "errores": 0}
@@ -468,10 +479,18 @@ def sincronizar_tareas_desde_api(max_pages: int = 8) -> Dict[str, int]:
     por_task: Dict[str, List[MoreAppTareaEnviada]] = {}
     for tarea in abiertas:
         por_task.setdefault(tarea.task_id, []).append(tarea)
+
+    max_pages = max(1, int(max_pages or 1))
+    # Tope blando opcional; por defecto alto para no cambiar el sync habitual.
+    presupuesto = float(getattr(settings, "MOREAPP_TAREAS_SYNC_BUDGET_SECONDS", 50) or 50)
+    inicio = time.monotonic()
     for form_id in form_ids:
+        if presupuesto > 0 and (time.monotonic() - inicio) >= presupuesto:
+            break
         page = 0
-        vistos = set()
         while page < max_pages:
+            if presupuesto > 0 and (time.monotonic() - inicio) >= presupuesto:
+                break
             try:
                 raw = list_form_tasks(form_id, page=page)
             except (MoreAppApiConfigError, MoreAppApiError):
@@ -484,7 +503,6 @@ def sincronizar_tareas_desde_api(max_pages: int = 8) -> Dict[str, int]:
                 task_id = _task_id_item(item)
                 if not task_id:
                     continue
-                vistos.add(task_id)
                 stats["revisadas"] += 1
                 if not _tarea_api_completada(item):
                     continue

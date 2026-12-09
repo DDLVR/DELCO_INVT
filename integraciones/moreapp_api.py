@@ -39,8 +39,12 @@ def _build_base_url() -> str:
 
 def _redact_secrets(text: str) -> str:
     redacted = text or ""
-    api_key = _setting_str("MOREAPP_API_KEY")
-    webhook_secret = _setting_str("MOREAPP_WEBHOOK_SECRET")
+    try:
+        api_key = _setting_str("MOREAPP_API_KEY")
+        webhook_secret = _setting_str("MOREAPP_WEBHOOK_SECRET")
+    except Exception:
+        api_key = ""
+        webhook_secret = ""
     if api_key:
         redacted = redacted.replace(api_key, "***")
     if webhook_secret:

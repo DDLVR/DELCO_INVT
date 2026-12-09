@@ -36,6 +36,7 @@ class Usuario(AbstractBaseUser, PermissionsMixin):
         ('ADMINISTRATIVO', 'Administrativo'),
         ('TECNICO', 'Técnico'),
         ('AUDITOR', 'Auditor'),
+        ('PREVENCIONISTA', 'Prevencionista'),
     ]
 
     rut = models.CharField(

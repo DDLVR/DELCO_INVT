@@ -75,6 +75,7 @@ INSTALLED_APPS = [
     'reportes.apps.ReportesConfig',
     'soporte.apps.SoporteConfig',
     'cargas.apps.CargasConfig',
+    'prevencion.apps.PrevencionConfig',
 ]
 
 MIDDLEWARE = [
@@ -85,6 +86,7 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'web.middleware.AbsoluteSessionTimeoutMiddleware',
+    'web.middleware.AreaPorRolMiddleware',
     'web.error_handling.CaptureServerErrorMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
@@ -102,6 +104,7 @@ TEMPLATES = [
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
                 'web.context_processors.moreapp_aviso',
+                'web.context_processors.sidebar_menu',
                 'web.context_processors.delco_api_urls',
                 'web.context_processors.delco_static_version',
                 'web.context_processors.ordenes_trabajo_flags',
@@ -230,6 +233,8 @@ MOREAPP_AUTO_SYNC_ENABLED = os.getenv('MOREAPP_AUTO_SYNC_ENABLED', 'false').stri
 MOREAPP_AUTO_SYNC_INTERVAL_SECONDS = int(os.getenv('MOREAPP_AUTO_SYNC_INTERVAL_SECONDS', '300'))
 # Consulta automática del estado COMPLETED de tareas asignadas (MoreApp REST).
 MOREAPP_TAREAS_AUTO_SYNC_SECONDS = int(os.getenv('MOREAPP_TAREAS_AUTO_SYNC_SECONDS', '20'))
+# Tope blando opcional del sync AJAX (segundos). No afecta la carga del HTML.
+MOREAPP_TAREAS_SYNC_BUDGET_SECONDS = float(os.getenv('MOREAPP_TAREAS_SYNC_BUDGET_SECONDS', '50') or 50)
 MOREAPP_AUTO_REFRESH_SECONDS = int(os.getenv('MOREAPP_AUTO_REFRESH_SECONDS', '300'))
 # Oculto hasta nuevo aviso: Tareas MoreApp es el flujo operativo. true para reactivar menú/dashboard.
 ORDENES_TRABAJO_HABILITADAS = os.getenv('ORDENES_TRABAJO_HABILITADAS', 'false').strip().lower() == 'true'

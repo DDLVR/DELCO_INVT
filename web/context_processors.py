@@ -22,9 +22,27 @@ def _safe_reverse(name, fallback=None):
         return fallback if fallback is not None else _API_FALLBACKS.get(name, '')
 
 
+def _aviso_de_la_peticion(request):
+    aviso = getattr(request, '_delco_moreapp_aviso', None)
+    if aviso is None:
+        aviso = construir_aviso_moreapp(request)
+        try:
+            request._delco_moreapp_aviso = aviso
+        except AttributeError:
+            pass
+    return aviso
+
+
 def moreapp_aviso(request):
     """Expone moreapp_aviso en todos los templates (badge sidebar / banners)."""
-    return {'moreapp_aviso': construir_aviso_moreapp(request)}
+    return {'moreapp_aviso': _aviso_de_la_peticion(request)}
+
+
+def sidebar_menu(request):
+    """Grupos y enlaces del menú lateral según el rol (ver web/navegacion.py)."""
+    from .navegacion import construir_menu
+
+    return {'sidebar_menu': construir_menu(request, _aviso_de_la_peticion(request))}
 
 
 def ordenes_trabajo_flags(request):

@@ -42,3 +42,34 @@ class AbsoluteSessionTimeoutMiddleware:
                     return redirect('login')
 
         return self.get_response(request)
+
+
+class AreaPorRolMiddleware:
+    """Roles de un área (Prevención) solo entran a su área, aunque una vista pida solo sesión iniciada."""
+
+    AREAS = {'PREVENCIONISTA': 'prevencion'}
+    COMUNES = {'home', 'login', 'logout', 'dashboard', 'profile', 'update_profile', 'soporte_ticket_rapido'}
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        return self.get_response(request)
+
+    def process_view(self, request, view_func, view_args, view_kwargs):
+        user = getattr(request, 'user', None)
+        if user is None or not user.is_authenticated:
+            return None
+        area = self.AREAS.get(getattr(user, 'rol', ''))
+        if not area:
+            return None
+        match = request.resolver_match
+        if match is None or match.app_name == area or match.url_name in self.COMUNES:
+            return None
+        if request.path.startswith('/' + (settings.STATIC_URL or 'static/').lstrip('/')):
+            return None
+        aviso = 'Tu rol solo tiene acceso al área de Prevención'
+        if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+            return JsonResponse({'success': False, 'message': aviso}, status=403)
+        messages.error(request, aviso)
+        return redirect('prevencion:panel')

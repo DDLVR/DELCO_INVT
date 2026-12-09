@@ -1,0 +1,139 @@
+{% extends 'base.html' %}
+
+{% block title %}{% if vehiculo %}Vehículo {{ vehiculo.patente }}{% else %}Nuevo vehículo{% endif %} · Prevención{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4 delco-catalogo" style="max-width: 980px;">
+  <div class="delco-catalogo-hero mb-3">
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
+      <div>
+        <p class="delco-catalogo-kicker mb-1">Prevención · Vehículos</p>
+        <h1 class="h3 mb-1">{% if vehiculo %}Vehículo {{ vehiculo.patente }}{% else %}Nuevo vehículo{% endif %}</h1>
+        {% if not vehiculo %}<p class="text-muted mb-0">Paso 1 de 2: datos, documentos y fotos. Después de guardar registras sus implementos de seguridad.</p>{% endif %}
+      </div>
+      <div class="delco-action-bar">
+        {% if vehiculo %}
+        <a href="{% url 'prevencion:vehiculo_implementos' vehiculo.pk %}" class="delco-action-btn is-full">
+          <span class="delco-action-btn-icon"><i class="bi bi-cone-striped"></i></span>
+          Implementos
+        </a>
+        {% endif %}
+        <a href="{% if vehiculo %}{% url 'prevencion:vehiculo_detalle' vehiculo.pk %}{% else %}{% url 'prevencion:vehiculos' %}{% endif %}" class="delco-action-btn is-help">
+          <span class="delco-action-btn-icon"><i class="bi bi-arrow-left"></i></span>
+          Volver
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <form method="post" enctype="multipart/form-data" class="card delco-panel-card" id="vehiculoForm" novalidate>
+    {% csrf_token %}
+    <div class="card-body">
+      {% for error in form.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
+      <h2 class="h6 text-muted text-uppercase mb-2">Datos del vehículo</h2>
+      <div class="row g-3 mb-4">
+        <div class="col-md-3">{% include 'prevencion/_campo.html' with campo=form.patente %}</div>
+        <div class="col-md-3">{% include 'prevencion/_campo.html' with campo=form.tipo %}</div>
+        <div class="col-md-3">{% include 'prevencion/_campo.html' with campo=form.marca %}</div>
+        <div class="col-md-3">{% include 'prevencion/_campo.html' with campo=form.modelo %}</div>
+        <div class="col-md-2">{% include 'prevencion/_campo.html' with campo=form.anio %}</div>
+        <div class="col-md-2">{% include 'prevencion/_campo.html' with campo=form.color %}</div>
+        <div class="col-md-2">{% include 'prevencion/_campo.html' with campo=form.kilometraje %}</div>
+        <div class="col-md-3">{% include 'prevencion/_campo.html' with campo=form.estado %}</div>
+        <div class="col-md-3">{% include 'prevencion/_campo.html' with campo=form.conductor %}</div>
+      </div>
+      <h2 class="h6 text-muted text-uppercase mb-2">Revisión técnica u homologación</h2>
+      <div class="border rounded p-3 mb-4">
+        <div class="form-check form-switch mb-3">
+          <input type="checkbox" class="form-check-input" role="switch" name="{{ form.homologado.html_name }}" id="{{ form.homologado.id_for_label }}"{% if form.homologado.value %} checked{% endif %}>
+          <label class="form-check-label fw-semibold" for="{{ form.homologado.id_for_label }}">Vehículo homologado</label>
+          <div class="form-text">Actívalo si es un vehículo nuevo con homologación vigente: se controla el vencimiento de la homologación en lugar de la revisión técnica.</div>
+        </div>
+        <div class="row g-3">
+          <div class="col-md-4" data-solo-homologado>
+            {% include 'prevencion/_campo.html' with campo=form.homologacion_vence %}
+          </div>
+          <div class="col-md-4" data-solo-revision>
+            {% include 'prevencion/_campo.html' with campo=form.revision_tecnica_vence %}
+          </div>
+        </div>
+      </div>
+
+      <h2 class="h6 text-muted text-uppercase mb-2">Vencimiento de documentos</h2>
+      <div class="row g-3 mb-4">
+        <div class="col-md-3">{% include 'prevencion/_campo.html' with campo=form.gases_vence %}</div>
+        <div class="col-md-3">{% include 'prevencion/_campo.html' with campo=form.permiso_circulacion_vence %}</div>
+        <div class="col-md-3">{% include 'prevencion/_campo.html' with campo=form.soap_vence %}</div>
+        <div class="col-md-3">{% include 'prevencion/_campo.html' with campo=form.seguro_vence %}</div>
+      </div>
+
+      <h2 class="h6 text-muted text-uppercase mb-2">Fotos del vehículo</h2>
+      <p class="small text-muted mb-2">Frente, ambos costados y parte trasera. JPG, PNG o WEBP de hasta 10 MB; desde el celular puedes tomarlas con la cámara.</p>
+      <div class="row g-3 mb-4">
+        {% for foto in fotos %}
+        <div class="col-6 col-lg-3">
+          <div class="border rounded p-2 h-100 d-flex flex-column gap-2">
+            <div class="fw-semibold small">{{ foto.nombre }}</div>
+            <a {% if foto.url %}href="{{ foto.url }}" target="_blank" rel="noopener"{% endif %} class="ratio ratio-4x3 bg-body-tertiary rounded overflow-hidden d-block" data-foto-marco>
+              {% if foto.url %}
+              <img src="{{ foto.url }}" alt="{{ foto.nombre }}" class="w-100 h-100" style="object-fit: cover;" loading="lazy">
+              {% else %}
+              <span class="d-flex align-items-center justify-content-center text-muted"><i class="bi bi-camera fs-2"></i></span>
+              {% endif %}
+            </a>
+            <input type="file" name="{{ foto.campo.html_name }}" id="{{ foto.campo.id_for_label }}" class="form-control form-control-sm" accept="image/jpeg,image/png,image/webp" aria-label="{{ foto.nombre }}" data-foto-input>
+            {% if foto.url %}
+            <div class="form-check small">
+              <input type="checkbox" class="form-check-input" name="{{ foto.campo.html_name }}-clear" id="{{ foto.campo.id_for_label }}-clear">
+              <label class="form-check-label" for="{{ foto.campo.id_for_label }}-clear">Quitar foto</label>
+            </div>
+            {% endif %}
+            {% for error in foto.campo.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+
+      <div class="mb-3">{% include 'prevencion/_campo.html' with campo=form.observaciones %}</div>
+      <div class="d-flex gap-2">
+        <button type="submit" class="btn btn-primary">Guardar vehículo</button>
+        <a href="{% url 'prevencion:vehiculos' %}" class="btn btn-outline-secondary">Cancelar</a>
+      </div>
+    </div>
+  </form>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+  var form = document.getElementById('vehiculoForm');
+  if (!form) return;
+  var homologado = form.querySelector('[name="homologado"]');
+
+  function pintarHomologacion() {
+    form.querySelectorAll('[data-solo-homologado]').forEach(function (el) { el.classList.toggle('d-none', !homologado.checked); });
+    form.querySelectorAll('[data-solo-revision]').forEach(function (el) { el.classList.toggle('d-none', homologado.checked); });
+  }
+
+  form.querySelectorAll('[data-foto-input]').forEach(function (input) {
+    input.addEventListener('change', function () {
+      var archivo = input.files && input.files[0];
+      if (!archivo) return;
+      var marco = input.parentNode.querySelector('[data-foto-marco]');
+      var img = document.createElement('img');
+      img.src = URL.createObjectURL(archivo);
+      img.alt = 'Vista previa';
+      img.className = 'w-100 h-100';
+      img.style.objectFit = 'cover';
+      marco.innerHTML = '';
+      marco.removeAttribute('href');
+      marco.appendChild(img);
+    });
+  });
+
+  homologado.addEventListener('change', pintarHomologacion);
+  pintarHomologacion();
+})();
+</script>
+{% endblock %}

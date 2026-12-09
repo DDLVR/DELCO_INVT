@@ -1,0 +1,102 @@
+{% extends 'base.html' %}
+
+{% block title %}Ficha de {% firstof persona.nombre_interno persona.nombre persona.email %} · Prevención{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4 delco-catalogo" style="max-width: 1100px;">
+  <div class="delco-catalogo-hero mb-3">
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
+      <div>
+        <p class="delco-catalogo-kicker mb-1">Prevención · Personal</p>
+        <h1 class="h3 mb-1">{% firstof persona.nombre_interno persona.nombre persona.email %}</h1>
+        <p class="text-muted mb-0">{{ persona.nombre }} {{ persona.apellido }} · {{ persona.rut }} · {{ persona.get_rol_display }}</p>
+      </div>
+      <div class="delco-action-bar">
+        <a href="{% url 'prevencion:epp_movimiento' %}?tipo=ENTREGA&trabajador={{ persona.pk }}" class="delco-action-btn is-add">
+          <span class="delco-action-btn-icon"><i class="bi bi-box-arrow-right"></i></span>
+          Entregar EPP
+        </a>
+        <a href="{% url 'prevencion:personal' %}" class="delco-action-btn is-help">
+          <span class="delco-action-btn-icon"><i class="bi bi-arrow-left"></i></span>
+          Volver
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <div class="row g-3">
+    <div class="col-lg-7">
+      <form method="post" class="card delco-panel-card" novalidate>
+        {% csrf_token %}
+        <div class="card-header card-header-delco"><strong>Ficha de prevención</strong></div>
+        <div class="card-body">
+          {% for error in form.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
+          <div class="row g-3 mb-3">
+            <div class="col-md-6">{% include 'prevencion/_campo.html' with campo=form.cargo %}</div>
+            <div class="col-md-6">{% include 'prevencion/_campo.html' with campo=form.area %}</div>
+            <div class="col-md-6">{% include 'prevencion/_campo.html' with campo=form.fecha_ingreso %}</div>
+            <div class="col-md-6">{% include 'prevencion/_campo.html' with campo=form.telefono %}</div>
+            <div class="col-md-6">{% include 'prevencion/_campo.html' with campo=form.contacto_emergencia %}</div>
+            <div class="col-md-6">{% include 'prevencion/_campo.html' with campo=form.telefono_emergencia %}</div>
+          </div>
+          <h2 class="h6 text-muted text-uppercase mb-2">Documentos</h2>
+          <div class="row g-3 mb-3">
+            <div class="col-md-4">{% include 'prevencion/_campo.html' with campo=form.licencia_clase %}</div>
+            <div class="col-md-4">{% include 'prevencion/_campo.html' with campo=form.licencia_vence %}</div>
+            <div class="col-md-4">{% include 'prevencion/_campo.html' with campo=form.examen_ocupacional_vence %}</div>
+          </div>
+          <h2 class="h6 text-muted text-uppercase mb-2">Tallas para EPP</h2>
+          <div class="row g-3 mb-3">
+            <div class="col-md-4">{% include 'prevencion/_campo.html' with campo=form.talla_ropa %}</div>
+            <div class="col-md-4">{% include 'prevencion/_campo.html' with campo=form.talla_pantalon %}</div>
+            <div class="col-md-4">{% include 'prevencion/_campo.html' with campo=form.talla_calzado %}</div>
+          </div>
+          <div class="mb-3">{% include 'prevencion/_campo.html' with campo=form.observaciones %}</div>
+          <div class="d-flex gap-2">
+            <button type="submit" class="btn btn-primary">Guardar ficha</button>
+            <a href="{% url 'prevencion:personal' %}" class="btn btn-outline-secondary">Cancelar</a>
+          </div>
+        </div>
+      </form>
+    </div>
+
+    <div class="col-lg-5">
+      <div class="card delco-panel-card mb-3">
+        <div class="card-header card-header-delco"><strong><i class="bi bi-truck me-1"></i>Vehículos a su cargo</strong></div>
+        <div class="list-group list-group-flush">
+          {% for v in vehiculos %}
+          <a href="{% url 'prevencion:vehiculo_detalle' v.pk %}" class="list-group-item list-group-item-action">{{ v }}<span class="small text-muted d-block">{{ v.get_estado_display }}</span></a>
+          {% empty %}
+          <div class="p-3 text-muted small">No tiene vehículos asignados.</div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="card delco-panel-card">
+        <div class="card-header card-header-delco d-flex justify-content-between">
+          <strong><i class="bi bi-cone-striped me-1"></i>EPP entregado</strong>
+          <a href="{% url 'prevencion:epp_movimientos' %}?trabajador={{ persona.pk }}" class="small link-light">Historial</a>
+        </div>
+        <div class="table-responsive">
+          <table class="table table-sm align-middle mb-0">
+            <thead><tr><th>Fecha</th><th>Movimiento</th><th>Artículo</th><th class="text-end">Cant.</th><th>Reponer</th></tr></thead>
+            <tbody>
+              {% for mov in entregas %}
+              <tr>
+                <td class="text-nowrap small">{{ mov.fecha|date:"d-m-Y" }}</td>
+                <td>{% include 'prevencion/_tipo_movimiento.html' %}</td>
+                <td class="small">{{ mov.articulo.nombre }}{% if mov.talla %} · {{ mov.talla }}{% endif %}</td>
+                <td class="text-end">{{ mov.cantidad }}</td>
+                <td class="small text-nowrap">{% if mov.fecha_reposicion %}{% if mov.fecha_reposicion < hoy %}<span class="text-danger">{{ mov.fecha_reposicion|date:"d-m-Y" }}</span>{% else %}{{ mov.fecha_reposicion|date:"d-m-Y" }}{% endif %}{% endif %}</td>
+              </tr>
+              {% empty %}
+              <tr><td colspan="5" class="text-muted small p-3">Todavía no recibe EPP.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,155 @@
+{% extends 'base.html' %}
+
+{% block title %}Prevención{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4 delco-catalogo">
+  <div class="delco-catalogo-hero mb-3">
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
+      <div>
+        <p class="delco-catalogo-kicker mb-1">Prevención</p>
+        <h1 class="h3 mb-1">Panel de prevención</h1>
+        <p class="text-muted mb-0">Vehículos, personal y EPP de la empresa en un solo lugar.</p>
+      </div>
+      <div class="delco-action-bar">
+        <a href="{% url 'prevencion:epp_movimiento' %}?tipo=ENTREGA" class="delco-action-btn is-add">
+          <span class="delco-action-btn-icon"><i class="bi bi-box-arrow-right"></i></span>
+          Entregar EPP
+        </a>
+        <a href="{% url 'prevencion:epp_movimiento' %}?tipo=INGRESO" class="delco-action-btn is-import">
+          <span class="delco-action-btn-icon"><i class="bi bi-box-arrow-in-down"></i></span>
+          Ingresar EPP
+        </a>
+        <a href="{% url 'prevencion:vehiculo_crear' %}" class="delco-action-btn is-help">
+          <span class="delco-action-btn-icon"><i class="bi bi-truck"></i></span>
+          Nuevo vehículo
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <div class="row g-3 mb-4">
+    <div class="col-6 col-lg-3">
+      <a href="{% url 'prevencion:vehiculos' %}" class="text-decoration-none text-body">
+        <div class="border rounded p-3 h-100">
+          <div class="small text-muted"><i class="bi bi-truck me-1"></i>Vehículos en uso</div>
+          <div class="fs-3 fw-semibold">{{ contadores.vehiculos }}</div>
+        </div>
+      </a>
+    </div>
+    <div class="col-6 col-lg-3">
+      <a href="{% url 'prevencion:personal' %}" class="text-decoration-none text-body">
+        <div class="border rounded p-3 h-100">
+          <div class="small text-muted"><i class="bi bi-people me-1"></i>Personal con ficha</div>
+          <div class="fs-3 fw-semibold">{{ contadores.fichas }} <span class="fs-6 text-muted">de {{ contadores.personal }}</span></div>
+        </div>
+      </a>
+    </div>
+    <div class="col-6 col-lg-3">
+      <a href="{% url 'prevencion:epp' %}" class="text-decoration-none text-body">
+        <div class="border rounded p-3 h-100">
+          <div class="small text-muted"><i class="bi bi-cone-striped me-1"></i>Artículos EPP</div>
+          <div class="fs-3 fw-semibold">{{ contadores.articulos }}</div>
+        </div>
+      </a>
+    </div>
+    <div class="col-6 col-lg-3">
+      <a href="{% url 'prevencion:epp' %}" class="text-decoration-none text-body">
+        <div class="border rounded p-3 h-100">
+          <div class="small text-muted"><i class="bi bi-boxes me-1"></i>Unidades en bodega</div>
+          <div class="fs-3 fw-semibold">{{ contadores.unidades }}</div>
+        </div>
+      </a>
+    </div>
+  </div>
+
+  <div class="row g-3">
+    <div class="col-xl-6">
+      <div class="card delco-panel-card h-100">
+        <div class="card-header card-header-delco d-flex justify-content-between align-items-center">
+          <strong><i class="bi bi-calendar-x me-1"></i>Documentos por vencer</strong>
+          <span class="small">{% if vencidos %}<span class="badge text-bg-danger">{{ vencidos }} vencido{{ vencidos|pluralize }}</span>{% endif %} próximos {{ dias_aviso }} días</span>
+        </div>
+        <div class="list-group list-group-flush">
+          {% for alerta in alertas %}
+          <a href="{{ alerta.url }}" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center gap-2">
+            <span>
+              <span class="fw-semibold">{{ alerta.documento }}</span>
+              <span class="small text-muted d-block">{{ alerta.tipo }} · {{ alerta.objeto }}</span>
+            </span>
+            {% include 'prevencion/_vence.html' with vence=alerta.vence dias=alerta.dias %}
+          </a>
+          {% empty %}
+          <div class="p-3 text-muted small"><i class="bi bi-check-circle text-success me-1"></i>Todo al día: nada vence en los próximos {{ dias_aviso }} días.</div>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+
+    <div class="col-xl-6">
+      <div class="card delco-panel-card mb-3">
+        <div class="card-header card-header-delco d-flex justify-content-between align-items-center">
+          <strong><i class="bi bi-exclamation-triangle me-1"></i>Stock bajo de EPP</strong>
+          <a href="{% url 'prevencion:epp' %}" class="small link-light">Ver EPP</a>
+        </div>
+        <div class="list-group list-group-flush">
+          {% for fila in stock_bajo %}
+          <a href="{% url 'prevencion:epp_movimiento' %}?tipo=INGRESO&articulo={{ fila.articulo.pk }}" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center">
+            <span>{{ fila.articulo.nombre }}{% if fila.talla %} · talla {{ fila.talla }}{% endif %}</span>
+            <span class="badge {% if fila.cantidad == 0 %}text-bg-danger{% else %}text-bg-warning{% endif %}">{{ fila.cantidad }} / mín. {{ fila.minimo }}</span>
+          </a>
+          {% empty %}
+          <div class="p-3 text-muted small"><i class="bi bi-check-circle text-success me-1"></i>Stock sobre el mínimo en todos los artículos.</div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="card delco-panel-card">
+        <div class="card-header card-header-delco d-flex justify-content-between align-items-center">
+          <strong><i class="bi bi-arrow-repeat me-1"></i>EPP por reponer</strong>
+          <span class="small">según vida útil</span>
+        </div>
+        <div class="list-group list-group-flush">
+          {% for item in reposiciones %}
+          <a href="{% url 'prevencion:epp_movimiento' %}?tipo=ENTREGA&articulo={{ item.entrega.articulo_id }}&trabajador={{ item.entrega.trabajador_id }}" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center gap-2">
+            <span>
+              <span class="fw-semibold">{{ item.entrega.trabajador.nombre_interno }}</span>
+              <span class="small text-muted d-block">{{ item.entrega.articulo.nombre }}{% if item.entrega.talla %} · talla {{ item.entrega.talla }}{% endif %} · entregado {{ item.entrega.fecha|date:"d-m-Y" }}</span>
+            </span>
+            {% include 'prevencion/_vence.html' with vence=item.entrega.fecha_reposicion dias=item.dias dias_aviso=15 %}
+          </a>
+          {% empty %}
+          <div class="p-3 text-muted small"><i class="bi bi-check-circle text-success me-1"></i>No hay EPP por reponer en los próximos 15 días.</div>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+
+    <div class="col-12">
+      <div class="card delco-panel-card">
+        <div class="card-header card-header-delco d-flex justify-content-between align-items-center">
+          <strong><i class="bi bi-clock-history me-1"></i>Últimos movimientos de EPP</strong>
+          <a href="{% url 'prevencion:epp_movimientos' %}" class="small link-light">Ver todos</a>
+        </div>
+        <div class="table-responsive">
+          <table class="table table-sm align-middle mb-0">
+            <tbody>
+              {% for mov in ultimos_movimientos %}
+              <tr>
+                <td class="text-nowrap">{{ mov.fecha|date:"d-m-Y" }}</td>
+                <td>{% include 'prevencion/_tipo_movimiento.html' %}</td>
+                <td>{{ mov.articulo.nombre }}{% if mov.talla %} · {{ mov.talla }}{% endif %}</td>
+                <td class="text-end">{{ mov.cantidad }}</td>
+                <td class="small">{{ mov.trabajador.nombre_interno|default:"" }}</td>
+              </tr>
+              {% empty %}
+              <tr><td class="text-muted small p-3">Todavía no hay movimientos. Empieza por crear un artículo EPP e ingresar su stock.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

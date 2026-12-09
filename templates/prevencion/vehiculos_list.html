@@ -1,0 +1,110 @@
+{% extends 'base.html' %}
+
+{% block title %}Vehículos · Prevención{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4 delco-catalogo">
+  <div class="delco-catalogo-hero mb-3">
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
+      <div>
+        <p class="delco-catalogo-kicker mb-1">Prevención</p>
+        <h1 class="h3 mb-1">Vehículos</h1>
+        <p class="text-muted mb-0">Autos de la empresa, conductor asignado y vencimiento de sus documentos.</p>
+      </div>
+      <div class="delco-action-bar">
+        <a href="{% url 'prevencion:vehiculo_crear' %}" class="delco-action-btn is-add">
+          <span class="delco-action-btn-icon"><i class="bi bi-plus-lg"></i></span>
+          Nuevo vehículo
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <form method="get" class="card delco-panel-card mb-3">
+    <div class="card-body row g-2 align-items-end">
+      <div class="col-md-6">
+        <label class="form-label small" for="vehQ">Buscar</label>
+        <input type="search" id="vehQ" name="q" value="{{ q }}" class="form-control" placeholder="Patente, marca, modelo o conductor">
+      </div>
+      <div class="col-md-4">
+        <label class="form-label small" for="vehEstado">Estado</label>
+        <select id="vehEstado" name="estado" class="form-select">
+          <option value="">Todos</option>
+          {% for codigo, nombre in estados %}<option value="{{ codigo }}"{% if codigo == estado %} selected{% endif %}>{{ nombre }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2 d-grid">
+        <button type="submit" class="btn btn-primary"><i class="bi bi-search me-1"></i>Filtrar</button>
+      </div>
+    </div>
+  </form>
+
+  <div class="card delco-panel-card">
+    <div class="table-responsive">
+      <table class="table align-middle mb-0">
+        <thead class="table-delco">
+          <tr>
+            <th>Patente</th>
+            <th>Vehículo</th>
+            <th>Conductor</th>
+            <th>Estado</th>
+            <th class="text-nowrap">Revisión / homologación</th>
+            <th class="text-nowrap">Gases</th>
+            <th class="text-nowrap">Permiso circ.</th>
+            <th>SOAP</th>
+            <th>Seguro</th>
+            <th>Implementos</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for fila in filas %}
+          {% with v=fila.vehiculo %}
+          <tr>
+            <td class="fw-semibold text-nowrap">
+              <a href="{% url 'prevencion:vehiculo_detalle' v.pk %}" class="d-inline-flex align-items-center gap-2 text-decoration-none">
+                {% if v.foto_frente %}
+                <img src="{% url 'prevencion:vehiculo_foto' v.pk 'foto_frente' %}" alt="" width="48" height="36" class="rounded border" style="object-fit: cover;" loading="lazy">
+                {% else %}
+                <span class="rounded border bg-body-tertiary d-inline-flex align-items-center justify-content-center text-muted" style="width:48px;height:36px;"><i class="bi bi-truck"></i></span>
+                {% endif %}
+                {{ v.patente }}
+              </a>
+            </td>
+            <td>{{ v.marca }} {{ v.modelo }}{% if v.anio %} · {{ v.anio }}{% endif %}<span class="small text-muted d-block">{{ v.get_tipo_display }}{% if v.kilometraje %} · {{ v.kilometraje }} km{% endif %}</span></td>
+            <td>{{ v.conductor.nombre_interno|default:"Sin asignar" }}</td>
+            <td><span class="badge {% if v.estado == 'OPERATIVO' %}text-bg-success{% elif v.estado == 'DADO_DE_BAJA' %}text-bg-secondary{% else %}text-bg-warning{% endif %}">{{ v.get_estado_display }}</span></td>
+            {% for doc in fila.documentos %}
+            <td class="text-nowrap">
+              {% if forloop.first %}<span class="small {% if v.homologado %}badge text-bg-info{% else %}text-muted{% endif %} d-inline-block mb-1">{% if v.homologado %}Homologado{% else %}Revisión técnica{% endif %}</span><br>{% endif %}
+              {% include 'prevencion/_vence.html' with vence=doc.vence dias=doc.dias %}
+            </td>
+            {% endfor %}
+            <td class="text-nowrap">
+              {% with faltan=fila.faltantes %}
+              <a href="{% url 'prevencion:vehiculo_implementos' v.pk %}" class="text-decoration-none">
+              {% if faltan %}
+              <span class="badge text-bg-warning" title="Falta: {{ faltan|join:', ' }}">Faltan {{ faltan|length }}</span>
+              {% else %}
+              <span class="badge text-bg-success">Completo</span>
+              {% endif %}
+              </a>
+              {% endwith %}
+              {% if fila.extintor_vence %}<span class="d-block mt-1 small">Extintor {% include 'prevencion/_vence.html' with vence=fila.extintor_vence dias=fila.extintor_dias %}</span>{% endif %}
+            </td>
+            <td class="text-end text-nowrap">
+              <a href="{% url 'prevencion:vehiculo_implementos' v.pk %}" class="btn btn-sm btn-outline-secondary" title="Implementos de seguridad"><i class="bi bi-cone-striped"></i></a>
+              <a href="{% url 'prevencion:vehiculo_editar' v.pk %}" class="btn btn-sm btn-outline-secondary" title="Editar datos"><i class="bi bi-pencil"></i></a>
+              <a href="{% url 'prevencion:vehiculo_detalle' v.pk %}" class="btn btn-sm btn-outline-primary">Ver</a>
+            </td>
+          </tr>
+          {% endwith %}
+          {% empty %}
+          <tr><td colspan="11" class="text-muted p-4 text-center">{% if q or estado %}Ningún vehículo coincide con el filtro.{% else %}Todavía no hay vehículos. Agrega el primero con «Nuevo vehículo».{% endif %}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

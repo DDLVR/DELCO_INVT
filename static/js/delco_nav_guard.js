@@ -222,6 +222,16 @@
       for (var i = 0; i < n; i++) {
         curLinks[i].className = nextLinks[i].className;
       }
+      Array.prototype.forEach.call(next.querySelectorAll('[data-nav-group-activo]'), function (nextBody) {
+        var body = cur.querySelector('[data-nav-group-body="' + nextBody.getAttribute('data-nav-group-body') + '"]');
+        if (!body || body.classList.contains('show')) return;
+        body.classList.add('show');
+        var toggle = cur.querySelector('[data-bs-target="#' + body.id + '"]');
+        if (toggle) {
+          toggle.classList.remove('collapsed');
+          toggle.setAttribute('aria-expanded', 'true');
+        }
+      });
     });
   }
 

@@ -1,0 +1,143 @@
+{% extends 'base.html' %}
+
+{% block title %}EPP · Prevención{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4 delco-catalogo">
+  <div class="delco-catalogo-hero mb-3">
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
+      <div>
+        <p class="delco-catalogo-kicker mb-1">Prevención</p>
+        <h1 class="h3 mb-1">Inventario de EPP</h1>
+        <p class="text-muted mb-0">Organizado por categoría. Las tallas en amarillo o rojo están en el mínimo o bajo él.</p>
+      </div>
+      <div class="delco-action-bar">
+        <a href="{% url 'prevencion:epp_movimiento' %}?tipo=INGRESO" class="delco-action-btn is-import">
+          <span class="delco-action-btn-icon"><i class="bi bi-box-arrow-in-down"></i></span>
+          Ingresar stock
+        </a>
+        <a href="{% url 'prevencion:epp_movimiento' %}?tipo=ENTREGA" class="delco-action-btn is-full">
+          <span class="delco-action-btn-icon"><i class="bi bi-box-arrow-right"></i></span>
+          Entregar EPP
+        </a>
+        <a href="{% url 'prevencion:epp_importar' %}" class="delco-action-btn is-import">
+          <span class="delco-action-btn-icon"><i class="bi bi-file-earmark-excel"></i></span>
+          Subir planilla
+        </a>
+        <a href="{% url 'prevencion:epp_crear' %}" class="delco-action-btn is-add">
+          <span class="delco-action-btn-icon"><i class="bi bi-plus-lg"></i></span>
+          Nuevo artículo
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <form method="get" class="card delco-panel-card mb-3">
+    <div class="card-body row g-2 align-items-end">
+      <div class="col-md-5">
+        <label class="form-label small" for="eppQ">Buscar</label>
+        <input type="search" id="eppQ" name="q" value="{{ q }}" class="form-control" placeholder="Nombre, marca/modelo o certificación">
+      </div>
+      <div class="col-md-3">
+        <label class="form-label small" for="eppCat">Categoría</label>
+        <select id="eppCat" name="categoria" class="form-select">
+          <option value="">Todas</option>
+          {% for codigo, nombre in categorias %}
+          <option value="{{ codigo }}"{% if categoria == codigo %} selected{% endif %}>{{ nombre }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small" for="eppVer">Mostrar</label>
+        <select id="eppVer" name="ver" class="form-select">
+          <option value="activos"{% if ver == 'activos' %} selected{% endif %}>Activos</option>
+          <option value="inactivos"{% if ver == 'inactivos' %} selected{% endif %}>Inactivos</option>
+          <option value="todos"{% if ver == 'todos' %} selected{% endif %}>Todos</option>
+        </select>
+      </div>
+      <div class="col-md-2 d-grid">
+        <button type="submit" class="btn btn-primary"><i class="bi bi-search me-1"></i>Filtrar</button>
+      </div>
+    </div>
+  </form>
+
+  {% if not grupos %}
+  <div class="card delco-panel-card">
+    <div class="text-muted p-4 text-center">
+      {% if q or categoria %}Ningún artículo coincide con el filtro.{% else %}Todavía no hay artículos EPP. Crea el primero con «Nuevo artículo».{% endif %}
+    </div>
+  </div>
+  {% endif %}
+
+  {% for grupo in grupos %}
+  <div class="card delco-panel-card mb-3" id="cat-{{ grupo.codigo }}">
+    <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2 py-2">
+      <div class="fw-semibold">{{ grupo.nombre }}</div>
+      <div class="small text-muted">
+        {{ grupo.total_articulos }} artículo{{ grupo.total_articulos|pluralize }}
+        · {{ grupo.total_unidades }} unidad{{ grupo.total_unidades|pluralize:"es" }}
+      </div>
+    </div>
+    <div class="table-responsive">
+      <table class="table align-middle mb-0">
+        <thead class="table-delco">
+          <tr>
+            <th>Artículo</th>
+            <th>Unidad</th>
+            <th>Stock</th>
+            <th class="text-end">Total</th>
+            <th>Vencimiento</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for fila in grupo.filas %}
+          {% with a=fila.articulo %}
+          <tr{% if not a.activo %} class="text-muted"{% endif %}>
+            <td>
+              <span class="fw-semibold">{{ a.nombre }}</span>
+              {% if not a.activo %} <span class="badge text-bg-secondary">Inactivo</span>{% endif %}
+              <span class="small text-muted d-block">
+                {% if a.marca_modelo %}{{ a.marca_modelo }}{% endif %}
+                {% if a.lote_codigo %}{% if a.marca_modelo %} · {% endif %}{{ a.lote_codigo }}{% endif %}
+                {% if a.proveedor %}<span class="d-block">{{ a.proveedor }}</span>{% endif %}
+              </span>
+            </td>
+            <td class="small">{{ a.unidad|default:"—" }}</td>
+            <td>
+              <div class="d-flex flex-wrap gap-1">
+                {% for t in fila.tallas %}
+                <span class="badge {% if t.bajo and t.cantidad == 0 %}text-bg-danger{% elif t.bajo %}text-bg-warning{% else %}text-bg-light border{% endif %}" title="Mínimo {{ a.stock_minimo }}">{% if t.talla %}{{ t.talla }}: {% endif %}{{ t.cantidad }}</span>
+                {% endfor %}
+              </div>
+            </td>
+            <td class="text-end fw-semibold">{{ fila.total }}</td>
+            <td class="small">
+              {% with est=a.estado_vencimiento %}
+              <span class="badge text-bg-{{ est.clase }}">{{ est.etiqueta }}</span>
+              {% if a.fecha_vencimiento %}<span class="d-block text-muted">{{ a.fecha_vencimiento|date:"d-m-Y" }}</span>{% endif %}
+              {% endwith %}
+            </td>
+            <td class="text-end text-nowrap">
+              <a href="{% url 'prevencion:epp_movimiento' %}?tipo=INGRESO&articulo={{ a.pk }}" class="btn btn-sm btn-outline-success" title="Ingresar stock"><i class="bi bi-box-arrow-in-down"></i></a>
+              <a href="{% url 'prevencion:epp_movimiento' %}?tipo=ENTREGA&articulo={{ a.pk }}" class="btn btn-sm btn-outline-primary" title="Entregar"><i class="bi bi-box-arrow-right"></i></a>
+              <a href="{% url 'prevencion:epp_movimientos' %}?articulo={{ a.pk }}" class="btn btn-sm btn-outline-secondary" title="Historial"><i class="bi bi-clock-history"></i></a>
+              <a href="{% url 'prevencion:epp_editar' a.pk %}" class="btn btn-sm btn-outline-secondary">Editar</a>
+            </td>
+          </tr>
+          {% endwith %}
+          {% empty %}
+          <tr>
+            <td colspan="6" class="text-muted small py-3">
+              Sin artículos en esta categoría.
+              <a href="{% url 'prevencion:epp_crear' %}?categoria={{ grupo.codigo }}">Agregar uno</a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

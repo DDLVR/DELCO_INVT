@@ -1,0 +1,115 @@
+{% extends 'base.html' %}
+
+{% block title %}Movimiento de EPP · Prevención{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4 delco-catalogo" style="max-width: 900px;">
+  <div class="delco-catalogo-hero mb-3">
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
+      <div>
+        <p class="delco-catalogo-kicker mb-1">Prevención · EPP</p>
+        <h1 class="h3 mb-1">Registrar movimiento de EPP</h1>
+        <p class="text-muted mb-0">Ingreso a bodega, entrega a un trabajador, devolución o baja. El stock se actualiza al guardar.</p>
+      </div>
+      <div class="delco-action-bar">
+        <a href="{% url 'prevencion:epp_movimientos' %}" class="delco-action-btn is-help">
+          <span class="delco-action-btn-icon"><i class="bi bi-clock-history"></i></span>
+          Historial
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <form method="post" class="card delco-panel-card" id="eppMovForm" novalidate>
+    {% csrf_token %}
+    <div class="card-body">
+      {% for error in form.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
+      {% if not form.fields.articulo.queryset.exists %}
+      <div class="alert alert-warning">No hay artículos EPP activos. <a href="{% url 'prevencion:epp_crear' %}">Crea uno primero</a>.</div>
+      {% endif %}
+      <div class="row g-3 mb-3">
+        <div class="col-md-4">{% include 'prevencion/_campo.html' with campo=form.tipo %}</div>
+        <div class="col-md-8">{% include 'prevencion/_campo.html' with campo=form.articulo %}</div>
+        <div class="col-md-4" id="eppTallaCol">{% include 'prevencion/_campo.html' with campo=form.talla %}</div>
+        <div class="col-md-4">{% include 'prevencion/_campo.html' with campo=form.cantidad %}</div>
+        <div class="col-md-4">{% include 'prevencion/_campo.html' with campo=form.fecha %}</div>
+        <div class="col-12">
+          <div class="small text-muted" id="eppStockInfo" aria-live="polite"></div>
+        </div>
+        <div class="col-md-6" id="eppTrabajadorCol">{% include 'prevencion/_campo.html' with campo=form.trabajador %}</div>
+        <div class="col-md-6">{% include 'prevencion/_campo.html' with campo=form.motivo %}</div>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <button type="submit" class="btn btn-primary">Guardar movimiento</button>
+        <button type="submit" name="seguir" value="1" class="btn btn-outline-primary">Guardar y registrar otro</button>
+        <a href="{% url 'prevencion:epp' %}" class="btn btn-outline-secondary">Cancelar</a>
+      </div>
+    </div>
+  </form>
+</div>
+{{ tallas_por_articulo|json_script:"eppTallasData" }}
+{{ stock_por_articulo|json_script:"eppStockData" }}
+{{ con_trabajador|json_script:"eppConTrabajador" }}
+{{ talla_elegida|json_script:"eppTallaElegida" }}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+  var form = document.getElementById('eppMovForm');
+  if (!form) return;
+  var leer = function (id) { return JSON.parse(document.getElementById(id).textContent); };
+  var tallas = leer('eppTallasData');
+  var stock = leer('eppStockData');
+  var conTrabajador = leer('eppConTrabajador');
+  var tallaElegida = leer('eppTallaElegida');
+  var tipo = form.querySelector('[name="tipo"]');
+  var articulo = form.querySelector('[name="articulo"]');
+  var talla = form.querySelector('[name="talla"]');
+  var tallaCol = document.getElementById('eppTallaCol');
+  var trabajadorCol = document.getElementById('eppTrabajadorCol');
+  var info = document.getElementById('eppStockInfo');
+
+  function disponible() {
+    var porTalla = stock[articulo.value] || {};
+    return porTalla[talla.value] || 0;
+  }
+
+  function pintarTallas() {
+    var lista = tallas[articulo.value] || [''];
+    var previa = talla.value || tallaElegida;
+    talla.innerHTML = '';
+    lista.forEach(function (t) {
+      var opcion = document.createElement('option');
+      var cantidad = (stock[articulo.value] || {})[t] || 0;
+      opcion.value = t;
+      opcion.textContent = (t || 'Talla única') + ' · ' + cantidad + ' en bodega';
+      if (t === previa) opcion.selected = true;
+      talla.appendChild(opcion);
+    });
+    tallaCol.classList.toggle('d-none', lista.length === 1 && lista[0] === '');
+    pintarInfo();
+  }
+
+  function pintarInfo() {
+    if (!articulo.value) { info.textContent = ''; return; }
+    var cantidad = disponible();
+    var sinStock = (tipo.value === 'ENTREGA' || tipo.value === 'BAJA') && cantidad === 0;
+    info.textContent = 'Stock actual: ' + cantidad + (sinStock ? ' — no hay unidades para entregar o dar de baja.' : '');
+    info.classList.toggle('text-danger', sinStock);
+    info.classList.toggle('text-muted', !sinStock);
+  }
+
+  function pintarTrabajador() {
+    trabajadorCol.classList.toggle('d-none', conTrabajador.indexOf(tipo.value) === -1);
+    pintarInfo();
+  }
+
+  articulo.addEventListener('change', function () { tallaElegida = ''; talla.value = ''; pintarTallas(); });
+  talla.addEventListener('change', pintarInfo);
+  tipo.addEventListener('change', pintarTrabajador);
+  pintarTallas();
+  pintarTrabajador();
+})();
+</script>
+{% endblock %}

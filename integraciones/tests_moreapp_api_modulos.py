@@ -66,14 +66,16 @@ class MoreAppApiModulosTests(TestCase):
         self.client.login(username=self.admin.rut, password=self.password)
         resp = self.client.get(reverse('dashboard'))
         body = resp.content.decode('utf-8')
-        moreapp_block = body.split('MoreApp y reportes', 1)[1].split('Control', 1)[0]
-        admin_block = body.split('Administración', 1)[1]
-        self.assertNotIn('Catálogo MoreApp', moreapp_block)
-        self.assertIn('Formularios asignados', moreapp_block)
-        self.assertIn('Catálogo MoreApp', admin_block)
-        operacion = body.split('Operación', 1)[1].split('MoreApp y reportes', 1)[0]
-        self.assertIn('Tareas MoreApp', operacion)
-        self.assertIn(reverse('moreapp_tareas_list'), operacion)
+
+        def grupo(nombre):
+            return body.split('data-nav-group="%s"' % nombre, 1)[1].split('data-nav-group=', 1)[0]
+
+        terreno = grupo('terreno')
+        self.assertNotIn('Catálogo MoreApp', terreno)
+        self.assertIn('Formularios asignados', terreno)
+        self.assertIn('Tareas MoreApp', terreno)
+        self.assertIn(reverse('moreapp_tareas_list'), terreno)
+        self.assertIn('Catálogo MoreApp', grupo('configuracion'))
 
     @override_settings(MOREAPP_API_ENABLED=False)
     def test_json_forms_sin_api_enabled(self):
@@ -953,9 +955,9 @@ class MoreAppApiModulosTests(TestCase):
         self.assertIn('No se copian a la intranet', body)
         self.assertIn('Técnico MoreApp', body)
         self.assertIn('js-vincular-tecnico', body)
-        self.assertIn('navUsuariosMoreapp-', body)
-        self.assertIn('Técnicos', body)
-        self.assertIn('Certelec Técnicos', body)
+        self.assertIn('navGrupo-configuracion-', body)
+        self.assertIn('Técnicos MoreApp', body)
+        self.assertIn('Técnicos Certelec', body)
 
     @override_settings(
         MOREAPP_API_ENABLED=True,
@@ -1166,15 +1168,16 @@ class MoreAppApiModulosTests(TestCase):
         resp = self.client.get(reverse('usuarios_list'))
         self.assertEqual(resp.status_code, 200)
         body = resp.content.decode('utf-8')
-        self.assertIn('Usuario MoreApp', body)
-        self.assertIn('Usuario interno', body)
+        configuracion = body.split('data-nav-group="configuracion"', 1)[1]
+        self.assertIn('Usuarios internos', configuracion)
+        self.assertIn('Cuentas MoreApp', configuracion)
         self.assertIn('Interno', body)
         self.assertIn('/usuarios/moreapp/', body)
         self.assertIn('data-bs-toggle="collapse"', body)
-        self.assertIn('navUsuarios-', body)
-        self.assertIn('navUsuariosMoreapp-', body)
-        self.assertIn('Técnicos', body)
-        self.assertIn('Certelec Técnicos', body)
+        self.assertIn('navGrupo-configuracion-', body)
+        self.assertIn('data-nav-group-activo="1"', configuracion)
+        self.assertIn('Técnicos MoreApp', configuracion)
+        self.assertIn('Técnicos Certelec', configuracion)
         self.assertIn('/usuarios/moreapp/tecnicos/', body)
         self.assertIn('/usuarios/moreapp/certelec/', body)
 
@@ -3033,16 +3036,25 @@ class MoreAppTareaCicloTests(TestCase):
                 'integraciones.moreapp_api.list_form_tasks',
                 return_value=[{'id': 'task-ciclo-1', 'status': 'COMPLETED'}],
             ):
+                # El HTML del listado ya no sincroniza con MoreApp (evita timeout/500).
                 resp = self.client.get(reverse('moreapp_tareas_list'))
-        self.assertEqual(resp.status_code, 200)
+                self.assertEqual(resp.status_code, 200)
+                tarea.refresh_from_db()
+                self.assertEqual(tarea.estado, MoreAppTareaEnviada.ESTADO_ASIGNADA)
+                # El sondeo AJAX sí actualiza el estado.
+                estado = self.client.get(reverse('moreapp_tareas_estado') + '?ids=%s' % tarea.pk)
+        self.assertEqual(estado.status_code, 200)
         tarea.refresh_from_db()
         self.assertEqual(tarea.estado, MoreAppTareaEnviada.ESTADO_COMPLETADA)
-        self.assertIn('Completada', resp.content.decode('utf-8'))
+        self.assertEqual(estado.json()['tareas'][0]['estado'], MoreAppTareaEnviada.ESTADO_COMPLETADA)
 
     def test_detalle_actualiza_estado_al_abrir(self):
+        from django.core.cache import cache
         from integraciones.models import MoreAppTareaEnviada
+        from integraciones.moreapp_tareas_ciclo import _CACHE_TAREAS_AUTO_SYNC
 
         tarea = self._tarea()
+        cache.delete(_CACHE_TAREAS_AUTO_SYNC)
         self.client.login(username=self.admin.rut, password=self.password)
         with override_settings(MOREAPP_API_ENABLED=True, MOREAPP_API_KEY='test-key', MOREAPP_CUSTOMER_ID='123'):
             with mock.patch(
@@ -3050,10 +3062,14 @@ class MoreAppTareaCicloTests(TestCase):
                 return_value=[{'id': 'task-ciclo-1', 'status': 'COMPLETED'}],
             ):
                 resp = self.client.get(reverse('moreapp_tarea_detalle', args=[tarea.pk]))
-        self.assertEqual(resp.status_code, 200)
+                self.assertEqual(resp.status_code, 200)
+                tarea.refresh_from_db()
+                self.assertEqual(tarea.estado, MoreAppTareaEnviada.ESTADO_ASIGNADA)
+                self.assertIn(reverse('moreapp_tareas_estado'), resp.content.decode('utf-8'))
+                estado = self.client.get(reverse('moreapp_tareas_estado') + '?pk=%s' % tarea.pk)
+        self.assertEqual(estado.status_code, 200)
         tarea.refresh_from_db()
         self.assertEqual(tarea.estado, MoreAppTareaEnviada.ESTADO_COMPLETADA)
-        self.assertIn('Completada', resp.content.decode('utf-8'))
 
     def test_listado_y_detalle_ofrecen_revisar_estado(self):
         tarea = self._tarea()
@@ -3195,9 +3211,9 @@ class MoreAppTareaCicloTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         body = resp.content.decode('utf-8')
         self.assertIn('Listado', body)
-        self.assertIn('Filtrar', body)
+        self.assertIn('Agregar filtro', body)
         self.assertIn(reverse('moreapp_tarea_detalle', args=[tarea.pk]), body)
-        self.assertIn('> Ver</a>', body)
+        self.assertIn('Ver</span></a>', body)
 
     @mock.patch('integraciones.moreapp_api.download_registration_file')
     def test_detalle_muestra_contenido_rellenado_y_pdf(self, mocked_download):
@@ -3375,12 +3391,12 @@ class MoreAppTareaCicloTests(TestCase):
         self.assertEqual(listing.status_code, 200)
         list_body = listing.content.decode('utf-8')
         self.assertIn(reverse('moreapp_tareas_estado'), list_body)
-        self.assertNotIn('window.location.reload()', list_body)
+        self.assertIn('setInterval', list_body)
+        self.assertIn('consultar()', list_body)
         detalle_abierta = self.client.get(reverse('moreapp_tarea_detalle', args=[tarea.pk]))
         self.assertEqual(detalle_abierta.status_code, 200)
         detalle_abierta_body = detalle_abierta.content.decode('utf-8')
         self.assertIn(reverse('moreapp_tareas_estado'), detalle_abierta_body)
-        self.assertNotIn('window.location.reload()', detalle_abierta_body)
         cache.delete(_CACHE_TAREAS_AUTO_SYNC)
         with override_settings(MOREAPP_API_ENABLED=True, MOREAPP_API_KEY='test-key', MOREAPP_CUSTOMER_ID='123'):
             with mock.patch(
@@ -3398,7 +3414,8 @@ class MoreAppTareaCicloTests(TestCase):
         tarea.refresh_from_db()
         self.assertEqual(tarea.estado, MoreAppTareaEnviada.ESTADO_COMPLETADA)
         detalle = self.client.get(reverse('moreapp_tarea_detalle', args=[tarea.pk]))
-        self.assertNotIn('window.location.reload()', detalle.content.decode('utf-8'))
+        self.assertEqual(detalle.status_code, 200)
+        self.assertIn('Completada', detalle.content.decode('utf-8'))
 
     def test_boton_revisar_usa_json_sin_recargar(self):
         from django.core.cache import cache

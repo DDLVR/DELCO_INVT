@@ -1,0 +1,212 @@
+{% extends 'base.html' %}
+
+{% block title %}Vehículo {{ vehiculo.patente }} · Prevención{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4 delco-catalogo" style="max-width: 1200px;">
+  <div class="delco-catalogo-hero mb-3">
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
+      <div>
+        <p class="delco-catalogo-kicker mb-1">Prevención · Vehículos</p>
+        <h1 class="h3 mb-1">
+          {{ vehiculo.patente }}
+          <span class="badge fs-6 align-middle {% if vehiculo.estado == 'OPERATIVO' %}text-bg-success{% elif vehiculo.estado == 'DADO_DE_BAJA' %}text-bg-secondary{% else %}text-bg-warning{% endif %}">{{ vehiculo.get_estado_display }}</span>
+          {% if vehiculo.homologado %}<span class="badge fs-6 align-middle text-bg-info">Homologado</span>{% endif %}
+        </h1>
+        <p class="text-muted mb-0">{{ vehiculo.marca }} {{ vehiculo.modelo }}{% if vehiculo.anio %} · {{ vehiculo.anio }}{% endif %} · {{ vehiculo.get_tipo_display }}</p>
+      </div>
+      <div class="delco-action-bar">
+        <a href="{% url 'prevencion:vehiculo_editar' vehiculo.pk %}" class="delco-action-btn is-add">
+          <span class="delco-action-btn-icon"><i class="bi bi-pencil"></i></span>
+          Editar datos
+        </a>
+        <a href="{% url 'prevencion:vehiculo_implementos' vehiculo.pk %}" class="delco-action-btn is-full">
+          <span class="delco-action-btn-icon"><i class="bi bi-cone-striped"></i></span>
+          Implementos
+        </a>
+        <a href="{% url 'prevencion:vehiculo_historial_nuevo' vehiculo.pk %}" class="delco-action-btn is-import">
+          <span class="delco-action-btn-icon"><i class="bi bi-journal-plus"></i></span>
+          Registrar en historial
+        </a>
+        <a href="{% url 'prevencion:vehiculos' %}" class="delco-action-btn is-help">
+          <span class="delco-action-btn-icon"><i class="bi bi-arrow-left"></i></span>
+          Volver
+        </a>
+      </div>
+    </div>
+  </div>
+
+  {% if mantencion %}
+  <div class="alert alert-warning d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <span><i class="bi bi-tools me-1"></i><strong>En mantención</strong> desde el {{ mantencion.fecha|date:"d-m-Y" }} ({{ mantencion.dias_mantencion }} día{{ mantencion.dias_mantencion|pluralize }}){% if mantencion.detalle %}: {{ mantencion.detalle|truncatechars:90 }}{% endif %}</span>
+    <a href="{% url 'prevencion:vehiculo_mantencion_devolver' vehiculo.pk mantencion.pk %}" class="btn btn-sm btn-warning">Registrar devolución</a>
+  </div>
+  {% endif %}
+
+  <div class="card delco-panel-card mb-3">
+    <div class="card-header card-header-delco"><strong><i class="bi bi-camera me-1"></i>Fotos del vehículo</strong></div>
+    <div class="card-body">
+      <div class="row g-3">
+        {% for foto in fotos %}
+        <div class="col-6 col-lg-3">
+          <div class="small fw-semibold mb-1">{{ foto.nombre }}</div>
+          {% if foto.url %}
+          <a href="{{ foto.url }}" target="_blank" rel="noopener" class="ratio ratio-4x3 rounded overflow-hidden border d-block" title="Ver foto completa">
+            <img src="{{ foto.url }}" alt="{{ foto.nombre }} de {{ vehiculo.patente }}" class="w-100 h-100" style="object-fit: cover;" loading="lazy">
+          </a>
+          {% else %}
+          <a href="{% url 'prevencion:vehiculo_editar' vehiculo.pk %}" class="ratio ratio-4x3 rounded border bg-body-tertiary d-block text-decoration-none" title="Agregar foto">
+            <span class="d-flex flex-column align-items-center justify-content-center text-muted small"><i class="bi bi-camera fs-3"></i>Sin foto</span>
+          </a>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <div class="row g-3">
+    <div class="col-lg-4">
+      <div class="card delco-panel-card h-100">
+        <div class="card-header card-header-delco"><strong><i class="bi bi-truck me-1"></i>Datos</strong></div>
+        <dl class="row mb-0 p-3 small">
+          <dt class="col-5 text-muted fw-normal">Marca / modelo</dt><dd class="col-7">{{ vehiculo.marca|default:"—" }} {{ vehiculo.modelo }}</dd>
+          <dt class="col-5 text-muted fw-normal">Año</dt><dd class="col-7">{{ vehiculo.anio|default:"—" }}</dd>
+          <dt class="col-5 text-muted fw-normal">Tipo</dt><dd class="col-7">{{ vehiculo.get_tipo_display }}</dd>
+          <dt class="col-5 text-muted fw-normal">Color</dt><dd class="col-7">{{ vehiculo.color|default:"—" }}</dd>
+          <dt class="col-5 text-muted fw-normal">Kilometraje</dt><dd class="col-7">{% if vehiculo.kilometraje %}{{ vehiculo.kilometraje }} km{% else %}—{% endif %}</dd>
+          <dt class="col-5 text-muted fw-normal">Conductor</dt>
+          <dd class="col-7">{% if vehiculo.conductor %}<a href="{% url 'prevencion:personal_editar' vehiculo.conductor_id %}">{% firstof vehiculo.conductor.nombre_interno vehiculo.conductor.nombre vehiculo.conductor.email %}</a>{% else %}Sin asignar{% endif %}</dd>
+          <dt class="col-5 text-muted fw-normal">Actualizado</dt><dd class="col-7 mb-0">{{ vehiculo.fecha_actualizacion|date:"d-m-Y H:i" }}</dd>
+        </dl>
+        {% if vehiculo.observaciones %}
+        <div class="border-top p-3 small"><div class="text-muted mb-1">Observaciones</div>{{ vehiculo.observaciones|linebreaksbr }}</div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="col-lg-4">
+      <div class="card delco-panel-card h-100">
+        <div class="card-header card-header-delco"><strong><i class="bi bi-calendar-check me-1"></i>Documentos</strong></div>
+        <ul class="list-group list-group-flush">
+          {% for doc in documentos %}
+          <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
+            <span class="small">{{ doc.nombre }}{% if forloop.first and vehiculo.homologado %} <span class="text-muted">(vehículo nuevo)</span>{% endif %}</span>
+            {% include 'prevencion/_vence.html' with vence=doc.vence dias=doc.dias %}
+          </li>
+          {% endfor %}
+          <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
+            <span class="small">Extintor</span>
+            {% if extintor_vence %}{% include 'prevencion/_vence.html' with vence=extintor_vence dias=extintor_dias %}{% else %}<span class="text-muted small">No lleva</span>{% endif %}
+          </li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="col-lg-4">
+      <div class="card delco-panel-card h-100">
+        <div class="card-header card-header-delco d-flex justify-content-between align-items-center">
+          <strong><i class="bi bi-cone-striped me-1"></i>Implementos de seguridad</strong>
+          <span class="badge {% if implementos_completos == implementos|length %}text-bg-success{% else %}text-bg-warning{% endif %}">{{ implementos_completos }} de {{ implementos|length }}</span>
+        </div>
+        <ul class="list-group list-group-flush">
+          {% for item in implementos %}
+          <li class="list-group-item d-flex justify-content-between align-items-center py-2">
+            <span class="small">
+              {% if item.cantidad %}<i class="bi bi-check-circle-fill text-success me-1"></i>{% else %}<i class="bi bi-x-circle-fill text-danger me-1"></i>{% endif %}
+              {{ item.nombre }}
+            </span>
+            {% if item.cantidad %}<span class="small fw-semibold">{{ item.cantidad }}</span>{% else %}<span class="small text-danger">Falta</span>{% endif %}
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="card delco-panel-card mt-3" id="vehiculoHistorial">
+    <div class="card-header card-header-delco d-flex justify-content-between align-items-center flex-wrap gap-2">
+      <strong><i class="bi bi-clock-history me-1"></i>Historial del vehículo</strong>
+      <div class="btn-group btn-group-sm" role="group" aria-label="Filtrar historial">
+        <button type="button" class="btn btn-light active" data-filtro="">Todo</button>
+        {% for codigo, nombre in tipos_historial %}<button type="button" class="btn btn-outline-light" data-filtro="{{ codigo }}">{{ nombre }}</button>{% endfor %}
+      </div>
+    </div>
+    <div class="list-group list-group-flush">
+      {% for registro in historial %}
+      <div class="list-group-item" data-tipo="{{ registro.tipo }}">
+        <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
+          <div>
+            <span class="badge {% if registro.tipo == 'INCIDENCIA' %}text-bg-danger{% elif registro.tipo == 'MANTENCION' %}text-bg-warning{% elif registro.tipo == 'REVISION' %}text-bg-info{% elif registro.tipo == 'ASIGNACION' %}text-bg-primary{% else %}text-bg-secondary{% endif %}">{{ registro.get_tipo_display }}</span>
+            {% if registro.tipo == 'REVISION' %}
+            <span class="badge {% if registro.resultado == 'APROBADA' %}text-bg-success{% else %}text-bg-danger{% endif %}">{{ registro.get_resultado_display }}</span>
+            {% endif %}
+            {% if registro.tipo == 'MANTENCION' %}
+              {% if registro.fecha_termino %}<span class="badge text-bg-success">Devuelto el {{ registro.fecha_termino|date:"d-m-Y" }}</span>{% else %}<span class="badge text-bg-warning">En curso</span>{% endif %}
+              <span class="small text-muted">{{ registro.dias_mantencion }} día{{ registro.dias_mantencion|pluralize }} en taller</span>
+            {% endif %}
+            {% if registro.tipo == 'ASIGNACION' %}
+            <span class="fw-semibold small ms-1">{% if registro.conductor %}Asignado a {% firstof registro.conductor.nombre_interno registro.conductor.nombre registro.conductor.email %}{% else %}Quedó sin conductor{% endif %}</span>
+            {% elif registro.tipo == 'INCIDENCIA' and registro.conductor %}
+            <span class="small ms-1">Responsable: {% firstof registro.conductor.nombre_interno registro.conductor.nombre registro.conductor.email %}</span>
+            {% elif registro.conductor %}
+            <span class="small ms-1">Conductor: {% firstof registro.conductor.nombre_interno registro.conductor.nombre registro.conductor.email %}</span>
+            {% endif %}
+          </div>
+          <span class="small text-muted text-nowrap">{{ registro.fecha|date:"d-m-Y" }}{% if registro.kilometraje %} · {{ registro.kilometraje }} km{% endif %}</span>
+        </div>
+        {% if registro.detalle %}<div class="small mt-1">{{ registro.detalle|linebreaksbr }}</div>{% endif %}
+        {% if registro.nota_termino %}<div class="small mt-1"><span class="text-muted">Devolución:</span> {{ registro.nota_termino|linebreaksbr }}</div>{% endif %}
+        {% with fotos=registro.fotos %}
+        {% if fotos %}
+        <div class="d-flex flex-wrap gap-2 mt-2">
+          {% for campo, nombre, archivo in fotos %}
+          <a href="{% url 'prevencion:vehiculo_historial_foto' vehiculo.pk registro.pk campo %}" target="_blank" rel="noopener" class="border rounded overflow-hidden" title="{{ nombre }}">
+            <img src="{% url 'prevencion:vehiculo_historial_foto' vehiculo.pk registro.pk campo %}" alt="{{ nombre }}" width="96" height="72" style="object-fit: cover;" loading="lazy">
+          </a>
+          {% endfor %}
+        </div>
+        {% endif %}
+        {% endwith %}
+        <div class="small text-muted mt-1">
+          {% if registro.registrado_por %}Registró {% firstof registro.registrado_por.nombre_interno registro.registrado_por.nombre registro.registrado_por.email %} · {% endif %}{{ registro.fecha_registro|date:"d-m-Y H:i" }}
+          {% if registro.mantencion_abierta %} · <a href="{% url 'prevencion:vehiculo_mantencion_devolver' vehiculo.pk registro.pk %}">Registrar devolución</a>{% endif %}
+        </div>
+      </div>
+      {% empty %}
+      <div class="p-3 text-muted small">Todavía no hay registros. Usa «Registrar en historial» para anotar incidencias, revisiones, mantenciones o asignaciones.</div>
+      {% endfor %}
+      <div class="p-3 text-muted small d-none" data-sin-resultados>No hay registros de este tipo.</div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+  var caja = document.getElementById('vehiculoHistorial');
+  if (!caja) return;
+  var botones = caja.querySelectorAll('[data-filtro]');
+  var filas = caja.querySelectorAll('[data-tipo]');
+  var vacio = caja.querySelector('[data-sin-resultados]');
+  botones.forEach(function (boton) {
+    boton.addEventListener('click', function () {
+      var filtro = boton.getAttribute('data-filtro');
+      var visibles = 0;
+      botones.forEach(function (b) {
+        b.classList.toggle('active', b === boton);
+        b.classList.toggle('btn-light', b === boton);
+        b.classList.toggle('btn-outline-light', b !== boton);
+      });
+      filas.forEach(function (fila) {
+        var mostrar = !filtro || fila.getAttribute('data-tipo') === filtro;
+        fila.classList.toggle('d-none', !mostrar);
+        if (mostrar) visibles += 1;
+      });
+      vacio.classList.toggle('d-none', visibles > 0 || !filas.length);
+    });
+  });
+})();
+</script>
+{% endblock %}

@@ -13,6 +13,7 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path('', include('web.urls')),
     path('integraciones/', include('integraciones.urls')),
+    path('prevencion/', include('prevencion.urls')),
     # Media y evidencias: requieren sesión (no públicos)
     re_path(r'^media/(?P<path>.*)$', serve_media, name='protected_media'),
     re_path(

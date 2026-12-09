@@ -1,0 +1,5 @@
+<a class="list-group-item list-group-item-action app-nav-link{% if sub %} delco-nav-sub{% endif %}{% if enlace.activo %} active bg-primary text-white{% endif %}" href="{{ enlace.href }}" title="{{ enlace.label }}"{% if enlace.activo %} aria-current="page"{% endif %}>
+  <i class="bi {{ enlace.icon }} me-2" aria-hidden="true"></i>
+  <span class="delco-nav-label">{{ enlace.label }}</span>
+  {% if enlace.badge %}<span class="badge rounded-pill text-bg-{{ enlace.badge_color|default:'primary' }} delco-nav-badge">{{ enlace.badge }}</span>{% endif %}
+</a>

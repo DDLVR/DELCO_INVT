@@ -1,0 +1,67 @@
+{% extends 'base.html' %}
+
+{% block title %}Personal · Prevención{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4 delco-catalogo">
+  <div class="delco-catalogo-hero mb-3">
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
+      <div>
+        <p class="delco-catalogo-kicker mb-1">Prevención</p>
+        <h1 class="h3 mb-1">Personal</h1>
+        <p class="text-muted mb-0">Usuarios activos de la plataforma con su ficha de prevención: cargo, licencia, exámenes, tallas y EPP entregado.</p>
+      </div>
+    </div>
+  </div>
+
+  <form method="get" class="card delco-panel-card mb-3">
+    <div class="card-body row g-2 align-items-end">
+      <div class="col-md-10">
+        <label class="form-label small" for="perQ">Buscar</label>
+        <input type="search" id="perQ" name="q" value="{{ q }}" class="form-control" placeholder="Nombre, RUT, cargo o área">
+      </div>
+      <div class="col-md-2 d-grid">
+        <button type="submit" class="btn btn-primary"><i class="bi bi-search me-1"></i>Buscar</button>
+      </div>
+    </div>
+  </form>
+
+  <div class="card delco-panel-card">
+    <div class="table-responsive">
+      <table class="table align-middle mb-0">
+        <thead class="table-delco">
+          <tr>
+            <th>Persona</th>
+            <th>Cargo / área</th>
+            <th>Licencia</th>
+            <th>Examen ocupacional</th>
+            <th>Tallas</th>
+            <th class="text-end">EPP entregado</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for fila in filas %}
+          {% with u=fila.usuario f=fila.ficha %}
+          <tr>
+            <td><span class="fw-semibold">{% firstof u.nombre_interno u.nombre u.email %}</span><span class="small text-muted d-block">{{ u.rut }} · {{ u.get_rol_display }}</span></td>
+            <td>{% if f %}{{ f.cargo|default:"—" }}{% if f.area %}<span class="small text-muted d-block">{{ f.area }}</span>{% endif %}{% else %}<span class="badge text-bg-light border">Sin ficha</span>{% endif %}</td>
+            <td class="text-nowrap">{% if f.licencia_clase %}<span class="small me-1">Clase {{ f.licencia_clase }}</span>{% endif %}{% with doc=fila.documentos.0 %}{% include 'prevencion/_vence.html' with vence=doc.vence dias=doc.dias %}{% endwith %}</td>
+            <td class="text-nowrap">{% with doc=fila.documentos.1 %}{% include 'prevencion/_vence.html' with vence=doc.vence dias=doc.dias %}{% endwith %}</td>
+            <td class="small text-nowrap">{% if f %}{% if f.talla_ropa %}Ropa {{ f.talla_ropa }}{% endif %}{% if f.talla_pantalon %} · Pant. {{ f.talla_pantalon }}{% endif %}{% if f.talla_calzado %} · Calz. {{ f.talla_calzado }}{% endif %}{% endif %}</td>
+            <td class="text-end">{{ u.epp_entregas }}</td>
+            <td class="text-end text-nowrap">
+              <a href="{% url 'prevencion:personal_editar' u.pk %}" class="btn btn-sm btn-outline-primary">{% if f %}Ver ficha{% else %}Crear ficha{% endif %}</a>
+              <a href="{% url 'prevencion:epp_movimiento' %}?tipo=ENTREGA&trabajador={{ u.pk }}" class="btn btn-sm btn-outline-secondary" title="Entregar EPP"><i class="bi bi-box-arrow-right"></i></a>
+            </td>
+          </tr>
+          {% endwith %}
+          {% empty %}
+          <tr><td colspan="7" class="text-muted p-4 text-center">Ningún usuario activo coincide con la búsqueda.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,96 @@
+{% extends 'base.html' %}
+
+{% block title %}Movimientos de EPP · Prevención{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4 delco-catalogo">
+  <div class="delco-catalogo-hero mb-3">
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
+      <div>
+        <p class="delco-catalogo-kicker mb-1">Prevención · EPP</p>
+        <h1 class="h3 mb-1">Movimientos de EPP</h1>
+        <p class="text-muted mb-0">Historial de ingresos, entregas, devoluciones y bajas.</p>
+      </div>
+      <div class="delco-action-bar">
+        <a href="{% url 'prevencion:epp_movimiento' %}" class="delco-action-btn is-add">
+          <span class="delco-action-btn-icon"><i class="bi bi-plus-lg"></i></span>
+          Registrar movimiento
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <form method="get" class="card delco-panel-card mb-3">
+    <div class="card-body row g-2 align-items-end">
+      <div class="col-md-3">
+        <label class="form-label small" for="movTipo">Movimiento</label>
+        <select id="movTipo" name="tipo" class="form-select">
+          <option value="">Todos</option>
+          {% for codigo, nombre in tipos %}<option value="{{ codigo }}"{% if codigo == tipo %} selected{% endif %}>{{ nombre }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="col-md-4">
+        <label class="form-label small" for="movArticulo">Artículo</label>
+        <select id="movArticulo" name="articulo" class="form-select">
+          <option value="">Todos</option>
+          {% for a in articulos %}<option value="{{ a.pk }}"{% if a.pk|stringformat:'d' == articulo %} selected{% endif %}>{{ a.nombre }}{% if a.marca_modelo %} · {{ a.marca_modelo }}{% endif %}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label small" for="movTrabajador">Trabajador</label>
+        <select id="movTrabajador" name="trabajador" class="form-select">
+          <option value="">Todos</option>
+          {% for u in personal %}<option value="{{ u.pk }}"{% if u.pk|stringformat:'d' == trabajador %} selected{% endif %}>{{ u.nombre_interno }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2 d-grid">
+        <button type="submit" class="btn btn-primary"><i class="bi bi-funnel me-1"></i>Filtrar</button>
+      </div>
+    </div>
+  </form>
+
+  <div class="card delco-panel-card">
+    <div class="table-responsive">
+      <table class="table align-middle mb-0">
+        <thead class="table-delco">
+          <tr>
+            <th>Fecha</th>
+            <th>Movimiento</th>
+            <th>Artículo</th>
+            <th class="text-end">Cantidad</th>
+            <th class="text-end">Stock después</th>
+            <th>Trabajador</th>
+            <th>Reponer</th>
+            <th>Detalle</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for mov in pagina %}
+          <tr>
+            <td class="text-nowrap">{{ mov.fecha|date:"d-m-Y" }}</td>
+            <td>{% include 'prevencion/_tipo_movimiento.html' %}</td>
+            <td>{{ mov.articulo.nombre }}{% if mov.talla %} · talla {{ mov.talla }}{% endif %}</td>
+            <td class="text-end">{{ mov.cantidad }}</td>
+            <td class="text-end">{{ mov.stock_resultante }}</td>
+            <td>{% if mov.trabajador %}<a href="{% url 'prevencion:personal_editar' mov.trabajador_id %}">{{ mov.trabajador.nombre_interno }}</a>{% endif %}</td>
+            <td class="small text-nowrap">{% if mov.fecha_reposicion %}{% if mov.fecha_reposicion < hoy %}<span class="text-danger">{{ mov.fecha_reposicion|date:"d-m-Y" }}</span>{% else %}{{ mov.fecha_reposicion|date:"d-m-Y" }}{% endif %}{% endif %}</td>
+            <td class="small">{{ mov.motivo }}{% if mov.registrado_por %}<span class="text-muted d-block">Registró {{ mov.registrado_por.nombre_interno }}</span>{% endif %}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="8" class="text-muted p-4 text-center">No hay movimientos con estos filtros.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if pagina.has_other_pages %}
+    <div class="card-footer d-flex justify-content-between align-items-center">
+      <span class="small text-muted">Página {{ pagina.number }} de {{ pagina.paginator.num_pages }} · {{ pagina.paginator.count }} movimientos</span>
+      <div class="btn-group">
+        {% if pagina.has_previous %}<a class="btn btn-sm btn-outline-secondary" href="?tipo={{ tipo }}&articulo={{ articulo }}&trabajador={{ trabajador }}&page={{ pagina.previous_page_number }}">Anterior</a>{% endif %}
+        {% if pagina.has_next %}<a class="btn btn-sm btn-outline-secondary" href="?tipo={{ tipo }}&articulo={{ articulo }}&trabajador={{ trabajador }}&page={{ pagina.next_page_number }}">Siguiente</a>{% endif %}
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

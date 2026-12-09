@@ -433,6 +433,8 @@ def dashboard_view(request):
     _consumir_aviso_export_reportes(request)
 
     rol = request.user.rol
+    if rol == 'PREVENCIONISTA':
+        return redirect('prevencion:panel')
     context = {
         'rol': rol,
         'usuario': request.user,
@@ -3151,7 +3153,7 @@ def usuarios_list_view(request):
     """Listar todos los usuarios activos y pasar roles para filtro select"""
     from usuarios.models import Usuario
     usuarios = Usuario.objects.filter(is_active=True).order_by('nombre_interno')
-    roles_order = ['ADMIN', 'ADMINISTRATIVO', 'TECNICO', 'GERENCIA', 'AUDITOR']
+    roles_order = ['ADMIN', 'ADMINISTRATIVO', 'TECNICO', 'GERENCIA', 'AUDITOR', 'PREVENCIONISTA']
     context = {
         'usuarios': usuarios,
         'roles_order': roles_order,
@@ -3206,7 +3208,7 @@ def usuario_crear_view(request):
             messages.error(request, f"Error al crear usuario: {str(e)}")
             return redirect('usuario_crear')
     
-    roles = ['ADMIN', 'ADMINISTRATIVO', 'TECNICO', 'GERENCIA', 'AUDITOR']
+    roles = ['ADMIN', 'ADMINISTRATIVO', 'TECNICO', 'GERENCIA', 'AUDITOR', 'PREVENCIONISTA']
     context = {'roles': roles, 'seccion_usuarios': 'interno'}
     return render(request, 'usuarios/crear.html', context)
 
@@ -3256,7 +3258,7 @@ def usuario_editar_view(request, pk):
         messages.success(request, "Usuario actualizado correctamente")
         return redirect('usuarios_list')
     
-    roles = ['ADMIN', 'ADMINISTRATIVO', 'TECNICO', 'GERENCIA', 'AUDITOR']
+    roles = ['ADMIN', 'ADMINISTRATIVO', 'TECNICO', 'GERENCIA', 'AUDITOR', 'PREVENCIONISTA']
     context = {
         'usuario': usuario,
         'roles': roles,

@@ -1,0 +1,40 @@
+---
+description: Hacer la menor cantidad posible de modificaciones a la base de datos (esquema y datos)
+alwaysApply: true
+---
+
+# Mínimas modificaciones a la base de datos
+
+Regla del equipo: cada cambio debe tocar la base de datos lo menos posible.
+
+## Esquema (modelos y migraciones)
+
+- Antes de agregar un campo o tabla, revisa si un campo, tabla o JSONField existente ya sirve (por ejemplo `valores` en `MoreAppFuenteFila`, `observaciones`, choices existentes).
+- Prefiere un campo en un modelo existente antes que un modelo nuevo; un modelo nuevo solo si el dato tiene vida propia (historial, varias filas por registro).
+- Campos nuevos siempre `null=True, blank=True` o con `default`, para que la migración no reescriba filas existentes.
+- No renombres ni elimines campos o tablas, ni cambies tipos o `max_length`, salvo que el usuario lo pida.
+- Una sola migración por funcionalidad. Si las migraciones de la funcionalidad aún no están en producción, se consolidan en una antes de terminar.
+- Antes de regenerar una migración (`migrate app zero`), respalda los datos locales de esa app **antes de tocar los modelos** (con los modelos ya cambiados `dumpdata` falla por tablas que aún no existen) y verifica que el respaldo quedó completo antes de seguir.
+- En Windows, `dumpdata` a veces escribe Latin-1: si `loaddata` falla por UTF-8, convierte el JSON a UTF-8 y vuelve a cargar; no recrees a mano si el respaldo tiene los datos.
+- Archivos (fotos, PDF) van al storage con `FileField`; en la base solo queda la ruta.
+- No uses `ImageField`: Pillow no está en `requirements.txt` y producción podría no arrancar.
+
+## Datos
+
+- No crees, edites ni borres registros reales de la base local para probar: usa pruebas (`TestCase`) o simulaciones dentro de `transaction.atomic()` con rollback.
+- Nada de `RunPython` que modifique datos existentes sin pedirlo.
+
+## Al terminar
+
+- En el resumen al usuario, indica explícitamente si hubo migración, qué agrega y por qué no se pudo evitar.
+- Si no hubo cambios a la base, dilo también ("sin migraciones").
+
+```python
+# ❌ Modelo nuevo para 1 dato por vehículo
+class HomologacionVehiculo(models.Model):
+    vehiculo = models.OneToOneField(Vehiculo, ...)
+    vence = models.DateField()
+
+# ✅ Campo opcional en el modelo existente
+homologacion_vence = models.DateField(null=True, blank=True)
+```
