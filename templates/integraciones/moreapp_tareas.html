@@ -246,16 +246,7 @@
           </div>
         </div>
         <div class="delco-filtro-activos" id="js-filtro-activos">
-          {% for filtro in filtros_activos %}
-          <a class="delco-filtro-chip" data-delco-partial="1" href="?{{ filtro.quitar }}" title="Quitar este filtro">
-            <span class="delco-filtro-chip-tipo">{{ filtro.titulo }}</span>
-            <span>{{ filtro.valor }}</span>
-            <i class="bi bi-x-lg" aria-hidden="true"></i>
-          </a>
-          {% endfor %}
-          {% if filtros_activos %}
-          <a class="delco-filtro-limpiar" data-delco-partial="1" href="?{{ query_sin_filtros }}">Quitar filtros</a>
-          {% endif %}
+          {% include 'partials/_filtros_activos.html' with filtros_parciales=1 %}
         </div>
       </div>
   </div>

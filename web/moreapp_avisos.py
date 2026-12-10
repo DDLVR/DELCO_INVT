@@ -32,12 +32,21 @@ def invalidar_caches_aviso_moreapp() -> None:
     """Invalida contadores cacheados del banner/badge/dashboard MoreApp."""
     from web.perf_cache import cache_invalidate
 
-    cache_invalidate(
+    claves = [
         'moreapp:aviso_conteos',
         'moreapp:list_kpis',
         'moreapp:adv_breakdown',
         'moreapp:tareas_kpis',
-    )
+    ]
+    try:
+        from django.contrib.auth import get_user_model
+
+        Usuario = get_user_model()
+        for pk in Usuario.objects.filter(rol__in=ROLES_AVISO).values_list('pk', flat=True):
+            claves.append('moreapp:aviso_conteos:%s' % pk)
+    except Exception:
+        pass
+    cache_invalidate(*claves)
 
 
 def marcar_aviso_moreapp_visto(request) -> None:
@@ -86,31 +95,41 @@ def reclasificar_informes_si_corresponde() -> int:
     return actualizados
 
 
-def _conteos_globales_aviso() -> Dict[str, int]:
-    """COUNTs globales (sin sesión); cacheados para no pegarle a la DB en cada request."""
+def _conteos_globales_aviso(usuario=None) -> Dict[str, int]:
+    """COUNTs de la cola; cacheados para no pegarle a la DB en cada request."""
 
-    def _calc():
+    def _calc(usuario_calc=None):
         reclasificados = reclasificar_informes_si_corresponde()
         if reclasificados:
             from web.perf_cache import cache_invalidate
             cache_invalidate('moreapp:list_kpis', 'moreapp:adv_breakdown', 'moreapp:tareas_kpis')
-        from django.db.models import Count, Q
+        from web.validacion_informes import resumen_cola_operativa
 
-        ahora = timezone.now()
-        totales = _qs_por_revisar().aggregate(
-            pendientes=Count('id', filter=Q(estado_revision='PENDIENTE')),
-            advertencias=Count('id', filter=Q(estado_revision='CON_ADVERTENCIA')),
-            llegaron_hoy=Count('id', filter=Q(fecha_recepcion__gte=ahora - timedelta(hours=24))),
-        )
-        pendientes = totales['pendientes']
-        advertencias = totales['advertencias']
+        qs = _qs_por_revisar()
+        if usuario_calc is not None:
+            from web.validacion_asignacion import filtrar_informes_por_validacion
+
+            qs = filtrar_informes_por_validacion(qs, usuario_calc)
+        resumen = resumen_cola_operativa(qs)
+        pendientes = int(resumen.get('PENDIENTE') or 0)
+        advertencias = int(resumen.get('CON_ADVERTENCIA') or 0)
         return {
             'pendientes': pendientes,
             'advertencias': advertencias,
             'por_revisar': pendientes + advertencias,
-            'llegaron_hoy': totales['llegaron_hoy'],
+            'llegaron_hoy': int(resumen.get('llegaron_hoy') or 0),
+            'historicos_ids': list(resumen.get('historicos_ids') or []),
         }
 
+    if usuario is not None:
+        from web.validacion_asignacion import configuracion_validacion_activa
+
+        if configuracion_validacion_activa():
+            return cache_get_or_set(
+                'moreapp:aviso_conteos:%s' % usuario.pk,
+                lambda: _calc(usuario),
+                TTL_CORTO,
+            )
     return cache_get_or_set('moreapp:aviso_conteos', _calc, TTL_CORTO)
 
 
@@ -156,7 +175,7 @@ def construir_aviso_moreapp(request) -> Dict[str, Any]:
         return vacio
 
     try:
-        conteos = _conteos_globales_aviso()
+        conteos = _conteos_globales_aviso(user)
     except Exception:
         return vacio
 
@@ -165,6 +184,12 @@ def construir_aviso_moreapp(request) -> Dict[str, Any]:
 
     visto = _timestamp_visto(request)
     qs = _qs_por_revisar()
+    from web.validacion_asignacion import filtrar_informes_por_validacion
+
+    qs = filtrar_informes_por_validacion(qs, user)
+    historicos_ids = list(conteos.get('historicos_ids') or [])
+    if historicos_ids:
+        qs = qs.exclude(pk__in=historicos_ids)
     if visto:
         nuevos = qs.filter(fecha_recepcion__gt=visto).count()
     else:

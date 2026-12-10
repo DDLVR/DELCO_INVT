@@ -205,20 +205,28 @@ def _list_all_forms(*, max_pages: int = 20, query_text: str = "") -> List[Any]:
 def list_all_forms(*, max_pages: int = 20, query_text: str = "") -> List[Any]:
     if (query_text or "").strip():
         return _list_all_forms(max_pages=max_pages, query_text=query_text)
-    from web.perf_cache import TTL_CORTO, cache_get_or_set
+    from web.perf_cache import TTL_MEDIO, cache_get_or_set
 
-    return cache_get_or_set(
+    forms = cache_get_or_set(
         "moreapp:all_forms",
         lambda: _list_all_forms(max_pages=max_pages, query_text=""),
-        TTL_CORTO,
+        TTL_MEDIO,
     )
+    return list(forms) if isinstance(forms, list) else forms
 
 
 def get_form(form_id: str) -> Any:
-    return _request_json(
-        "GET",
-        f"forms/customer/{get_customer_id()}/forms/{form_id}",
+    from web.perf_cache import TTL_MEDIO, cache_get_or_set
+
+    raw = cache_get_or_set(
+        "moreapp:form:%s" % form_id,
+        lambda: _request_json(
+            "GET",
+            f"forms/customer/{get_customer_id()}/forms/{form_id}",
+        ),
+        TTL_MEDIO,
     )
+    return dict(raw) if isinstance(raw, dict) else raw
 
 
 def list_form_versions(form_id: str, *, page: int = 0, size: int = 10, branding_id: str = "") -> Any:
@@ -233,18 +241,37 @@ def list_form_versions(form_id: str, *, page: int = 0, size: int = 10, branding_
 
 
 def get_form_version(form_id: str, form_version_id: str, *, branding_id: str = "") -> Any:
+    from web.perf_cache import TTL_MEDIO, cache_get_or_set
+
     query: Dict[str, Any] = {}
     if branding_id:
         query["brandingId"] = branding_id
-    return _request_json(
-        "GET",
-        f"forms/customer/{get_customer_id()}/forms/{form_id}/versions/{form_version_id}",
-        query=query,
+    clave = "moreapp:formver:%s:%s:%s" % (form_id, form_version_id, branding_id or "")
+    raw = cache_get_or_set(
+        clave,
+        lambda: _request_json(
+            "GET",
+            f"forms/customer/{get_customer_id()}/forms/{form_id}/versions/{form_version_id}",
+            query=query,
+        ),
+        TTL_MEDIO,
     )
+    return dict(raw) if isinstance(raw, dict) else raw
 
 
 def list_datasources() -> Any:
-    return _request_json("GET", f"customers/{get_customer_id()}/datasources")
+    from web.perf_cache import TTL_MEDIO, cache_get_or_set
+
+    raw = cache_get_or_set(
+        "moreapp:datasources",
+        lambda: _request_json("GET", f"customers/{get_customer_id()}/datasources"),
+        TTL_MEDIO,
+    )
+    if isinstance(raw, list):
+        return list(raw)
+    if isinstance(raw, dict):
+        return dict(raw)
+    return raw
 
 
 def get_datasource(datasource_id: str) -> Any:
@@ -276,6 +303,28 @@ _MAX_DATASOURCE_ROWS = 250
 
 
 def list_datasource_entry_rows(
+    datasource_id: str,
+    *,
+    limit: int = _MAX_DATASOURCE_ROWS,
+) -> Dict[str, Any]:
+    """Lee filas de MoreApp. Se reutilizan un rato para no repetir una consulta por fila."""
+    from web.perf_cache import TTL_MEDIO, cache_get_or_set
+
+    cap = max(0, min(int(limit or 0), _MAX_DATASOURCE_ROWS))
+    clave = "moreapp:dsrows:%s:%s" % (datasource_id, cap)
+    packed = cache_get_or_set(
+        clave,
+        lambda: _list_datasource_entry_rows(datasource_id, limit=limit),
+        TTL_MEDIO,
+    )
+    if isinstance(packed, dict):
+        copia = dict(packed)
+        copia["rows"] = list(packed.get("rows") or [])
+        return copia
+    return packed
+
+
+def _list_datasource_entry_rows(
     datasource_id: str,
     *,
     limit: int = _MAX_DATASOURCE_ROWS,
@@ -363,7 +412,18 @@ def download_registration_file(file_id: str) -> Dict[str, Any]:
 
 
 def list_users() -> Any:
-    return _request_json("GET", f"customers/{get_customer_id()}/users")
+    from web.perf_cache import TTL_MEDIO, cache_get_or_set
+
+    raw = cache_get_or_set(
+        "moreapp:users",
+        lambda: _request_json("GET", f"customers/{get_customer_id()}/users"),
+        TTL_MEDIO,
+    )
+    if isinstance(raw, list):
+        return list(raw)
+    if isinstance(raw, dict):
+        return dict(raw)
+    return raw
 
 
 def _users_from_payload(raw: Any) -> List[Any]:

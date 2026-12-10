@@ -10,14 +10,16 @@
       <div>
         <p class="delco-catalogo-kicker mb-1">MoreApp</p>
         <h1 class="h3 mb-1">Formularios asignados</h1>
-        {% if es_admin %}
+        {% if funcion_validacion %}
+        <p class="text-muted mb-0">Elige qué formularios se validan y asigna a cada rol los que le corresponden.</p>
+        {% elif es_admin %}
         <p class="text-muted mb-0">Listado de formularios MoreApp ya asignados a usuarios de la intranet.</p>
         {% else %}
         <p class="text-muted mb-0">Formularios MoreApp que un administrador te asignó para trabajar en la plataforma.</p>
         {% endif %}
       </div>
       <div class="delco-action-bar">
-        {% if es_admin %}
+        {% if es_admin and not funcion_validacion %}
         <a href="{% url 'moreapp_api_catalogo' %}" class="delco-action-btn is-help">
           <span class="delco-action-btn-icon"><i class="bi bi-grid"></i></span>
           Catálogo
@@ -26,6 +28,78 @@
       </div>
     </div>
   </div>
+
+  {% if puede_configurar_validacion %}
+  <ul class="nav nav-tabs mb-3" role="tablist">
+    <li class="nav-item" role="presentation">
+      <a class="nav-link {% if not funcion_validacion %}active{% endif %}" href="{% url 'moreapp_formularios_list' %}">Asignados</a>
+    </li>
+    <li class="nav-item" role="presentation">
+      <a class="nav-link {% if funcion_validacion %}active{% endif %}" href="{% url 'moreapp_formularios_list' %}?funcion=validacion">Formularios que se validan</a>
+    </li>
+  </ul>
+  {% endif %}
+
+  {% if funcion_validacion %}
+  {% if not configurada %}
+  <p class="small text-muted">Mientras no guardes esta selección, se siguen validando todos los formularios.</p>
+  {% else %}
+  <p class="small text-muted">Solo se validan los formularios marcados. Cada rol ve los formularios que tiene asignados.</p>
+  {% endif %}
+
+  <div class="mb-2">
+    <label class="form-label small mb-1" for="buscar-formulario-validacion">Buscar formulario</label>
+    <input type="search" class="form-control form-control-sm" id="buscar-formulario-validacion" placeholder="Nombre del formulario" autocomplete="off">
+  </div>
+
+  <form method="post" class="delco-catalogo-panel">
+    {% csrf_token %}
+    <input type="hidden" name="accion" value="validacion">
+    <div class="table-responsive">
+      <table class="table table-hover mb-0 align-middle">
+        <thead>
+          <tr>
+            <th>Se valida</th>
+            <th>Formulario</th>
+            <th>Roles que lo validan</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for form in formularios_validacion %}
+          <tr data-form-nombre="{{ form.form_name }}">
+            <td>
+              <input type="hidden" name="form_ids" value="{{ form.form_id }}">
+              <input type="hidden" name="nombre_{{ form.form_id }}" value="{{ form.form_name }}">
+              <input class="form-check-input" type="checkbox" name="formularios" value="{{ form.form_id }}" id="form-{{ forloop.counter }}" {% if form.activo %}checked{% endif %} aria-label="Validar {{ form.form_name }}">
+            </td>
+            <td>
+              <label class="mb-0" for="form-{{ forloop.counter }}">{{ form.form_name }}</label>
+              <div class="small text-muted">{{ form.form_id }}{% if form.informes %} · {{ form.informes }} informe{{ form.informes|pluralize }}{% endif %}</div>
+            </td>
+            <td>
+              <div class="d-flex flex-wrap gap-3">
+                {% for rol in roles_validacion %}
+                <label class="form-check mb-0">
+                  <input class="form-check-input" type="checkbox" name="roles_{{ form.form_id }}" value="{{ rol.codigo }}" {% if rol.codigo in form.roles %}checked{% endif %}>
+                  {{ rol.nombre }}
+                </label>
+                {% endfor %}
+              </div>
+            </td>
+          </tr>
+          {% empty %}
+          <tr>
+            <td colspan="3" class="text-center text-muted py-4">Todavía no hay formularios para elegir.</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="p-3">
+      <button type="submit" class="btn btn-sm btn-primary">Guardar selección</button>
+    </div>
+  </form>
+  {% else %}
 
   {% if error %}
   <div class="alert alert-warning">{{ error }}</div>
@@ -50,7 +124,7 @@
         </div>
       </div>
       <div class="delco-filtro-activos js-filtro-activos">
-        {% if query %}<a class="delco-filtro-chip" href="?{% url_sin 'query' %}"><span class="delco-filtro-chip-tipo">Buscar</span><span>{{ query }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
+        {% if query %}{% filtro_chip "Buscar" "query" %}{{ query }}{% endfiltro_chip %}{% endif %}
         {% if tiene_filtros %}<a class="delco-filtro-limpiar" href="{% url 'moreapp_formularios_list' %}">Quitar filtros</a>{% endif %}
       </div>
     </div>
@@ -115,10 +189,26 @@
     {% endfor %}
   </div>
   {% endif %}
+  {% endif %}
 </div>
 {% endblock %}
 
 {% block extra_js %}
+{% if funcion_validacion %}
+<script>
+(function () {
+  var input = document.getElementById('buscar-formulario-validacion');
+  if (!input) return;
+  input.addEventListener('input', function () {
+    var needle = (input.value || '').toLocaleLowerCase('es');
+    document.querySelectorAll('tr[data-form-nombre]').forEach(function (row) {
+      var nombre = (row.getAttribute('data-form-nombre') || '').toLocaleLowerCase('es');
+      row.hidden = Boolean(needle) && nombre.indexOf(needle) === -1;
+    });
+  });
+})();
+</script>
+{% else %}
 <script>
 (function () {
   var nodes = document.querySelectorAll('.js-ultimo-registro');
@@ -141,4 +231,5 @@
   nextBatch();
 })();
 </script>
+{% endif %}
 {% endblock %}

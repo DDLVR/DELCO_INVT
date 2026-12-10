@@ -189,14 +189,14 @@
                 </div>
               </div>
               <div class="delco-filtro-activos js-filtro-activos">
-                {% if estado_filtro %}<a class="delco-filtro-chip" href="?{% url_sin 'estado' %}"><span class="delco-filtro-chip-tipo">Estado</span><span>{% for value, label in estados_terminados %}{% if value == estado_filtro %}{{ label }}{% endif %}{% endfor %}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-                {% if tipo_filtro %}<a class="delco-filtro-chip" href="?{% url_sin 'tipo_trabajo' %}"><span class="delco-filtro-chip-tipo">Tipo</span><span>{% for value, label in tipos_trabajo %}{% if value == tipo_filtro %}{{ label }}{% endif %}{% endfor %}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-                {% if tecnico_filtro %}<a class="delco-filtro-chip" href="?{% url_sin 'tecnico' %}"><span class="delco-filtro-chip-tipo">Técnico</span><span>{{ tecnico_filtro_label|default:tecnico_filtro }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-                {% if cliente_filtro %}<a class="delco-filtro-chip" href="?{% url_sin 'cliente' %}"><span class="delco-filtro-chip-tipo">Cliente</span><span>{{ cliente_filtro }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-                {% if proyecto_filtro %}<a class="delco-filtro-chip" href="?{% url_sin 'proyecto_carga' %}"><span class="delco-filtro-chip-tipo">Proyecto</span><span>{{ proyecto_filtro }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-                {% if buscar %}<a class="delco-filtro-chip" href="?{% url_sin 'buscar' %}"><span class="delco-filtro-chip-tipo">Buscar</span><span>{{ buscar }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-                {% if fecha_desde or fecha_hasta %}<a class="delco-filtro-chip" href="?{% url_sin 'fecha_desde' 'fecha_hasta' %}"><span class="delco-filtro-chip-tipo">Fecha</span><span>{{ fecha_desde|default:"…" }} → {{ fecha_hasta|default:"…" }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-                {% if periodo %}<a class="delco-filtro-chip" href="?{% url_sin 'periodo' %}"><span class="delco-filtro-chip-tipo">Periodo</span><span>Últimos {{ periodo }} días</span><i class="bi bi-x-lg"></i></a>{% endif %}
+                {% if estado_filtro %}{% filtro_chip "Estado" "estado" %}{% for value, label in estados_terminados %}{% if value == estado_filtro %}{{ label }}{% endif %}{% endfor %}{% endfiltro_chip %}{% endif %}
+                {% if tipo_filtro %}{% filtro_chip "Tipo" "tipo_trabajo" %}{% for value, label in tipos_trabajo %}{% if value == tipo_filtro %}{{ label }}{% endif %}{% endfor %}{% endfiltro_chip %}{% endif %}
+                {% if tecnico_filtro %}{% filtro_chip "Técnico" "tecnico" %}{{ tecnico_filtro_label|default:tecnico_filtro }}{% endfiltro_chip %}{% endif %}
+                {% if cliente_filtro %}{% filtro_chip "Cliente" "cliente" %}{{ cliente_filtro }}{% endfiltro_chip %}{% endif %}
+                {% if proyecto_filtro %}{% filtro_chip "Proyecto" "proyecto_carga" %}{{ proyecto_filtro }}{% endfiltro_chip %}{% endif %}
+                {% if buscar %}{% filtro_chip "Buscar" "buscar" %}{{ buscar }}{% endfiltro_chip %}{% endif %}
+                {% if fecha_desde or fecha_hasta %}{% filtro_chip "Fecha" "fecha_desde,fecha_hasta" %}{{ fecha_desde|default:"…" }} → {{ fecha_hasta|default:"…" }}{% endfiltro_chip %}{% endif %}
+                {% if periodo %}{% filtro_chip "Periodo" "periodo" %}Últimos {{ periodo }} días{% endfiltro_chip %}{% endif %}
                 {% if estado_filtro or tipo_filtro or tecnico_filtro or cliente_filtro or proyecto_filtro or buscar or fecha_desde or fecha_hasta or periodo %}
                 <a class="delco-filtro-limpiar" href="{% url 'ordenes_terminadas' %}">Quitar filtros</a>
                 {% endif %}

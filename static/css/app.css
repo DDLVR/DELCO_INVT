@@ -1878,6 +1878,12 @@ td.cliente-numero-duplicado strong {
   border-radius: var(--bs-border-radius);
 }
 
+.delco-filtro-builder .delco-ac-results {
+  top: auto;
+  bottom: 100%;
+  margin-bottom: 2px;
+}
+
 /* Dentro de modales Bootstrap (z-index ~1055): las sugerencias deben quedar por encima */
 .modal .delco-ac-results {
   z-index: 2000;
@@ -2672,6 +2678,166 @@ input[type="file"].form-control,
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
   gap: 0.85rem;
   margin-top: 0;
+}
+
+.delco-informe-acciones {
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--bs-border-color);
+}
+
+.delco-informe-acciones-fila {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  flex-wrap: wrap;
+}
+
+.delco-informe-acciones-grupo {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.delco-informe-acciones-grupo form {
+  margin: 0;
+}
+
+.delco-informe-acciones-grupo.is-secundario {
+  margin-left: auto;
+}
+
+.delco-informe-acciones-grupo.is-riesgo {
+  padding-left: 0.85rem;
+  border-left: 1px solid var(--bs-border-color);
+}
+
+.delco-informe-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 2.25rem;
+  padding: 0.38rem 0.85rem;
+  border-radius: 0.45rem;
+  border: 1px solid transparent;
+  font-size: 0.86rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+  background: transparent;
+  color: var(--bs-body-color);
+}
+
+.delco-informe-btn.is-validar {
+  background: #1a3a5c;
+  border-color: #1a3a5c;
+  color: #fff;
+}
+
+.delco-informe-btn.is-validar:hover,
+.delco-informe-btn.is-validar:focus-visible {
+  background: #15304c;
+  border-color: #15304c;
+  color: #fff;
+}
+
+.delco-informe-btn.is-neutro {
+  background: var(--bs-body-bg);
+  border-color: var(--bs-border-color);
+  color: var(--bs-body-color);
+}
+
+.delco-informe-btn.is-neutro:hover,
+.delco-informe-btn.is-neutro:focus-visible {
+  border-color: #1a3a5c;
+  color: #1a3a5c;
+}
+
+.delco-informe-btn.is-eliminar {
+  background: transparent;
+  border-color: #d7a3a8;
+  color: #a71d2a;
+}
+
+.delco-informe-btn.is-eliminar:hover,
+.delco-informe-btn.is-eliminar:focus-visible {
+  background: #a71d2a;
+  border-color: #a71d2a;
+  color: #fff;
+}
+
+.delco-informe-acciones-nota {
+  margin: 0.55rem 0 0;
+  font-size: 0.8rem;
+  color: var(--bs-secondary-color);
+}
+
+[data-bs-theme="dark"] .delco-informe-btn.is-neutro:hover,
+[data-bs-theme="dark"] .delco-informe-btn.is-neutro:focus-visible {
+  color: var(--bs-body-color);
+  border-color: var(--delco-accent);
+}
+
+.delco-informe-datos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 0.75rem;
+}
+
+.delco-informe-dato-ancho {
+  grid-column: 1 / -1;
+}
+
+.delco-panel-card > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.delco-panel-card > summary::-webkit-details-marker {
+  display: none;
+}
+
+@media (max-width: 767.98px) {
+  .delco-informe-acciones-fila {
+    align-items: stretch;
+  }
+
+  .delco-informe-acciones-grupo,
+  .delco-informe-acciones-grupo.is-secundario,
+  .delco-informe-acciones-grupo.is-riesgo {
+    width: 100%;
+    margin-left: 0;
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .delco-informe-acciones-grupo.is-riesgo {
+    padding-top: 0.65rem;
+    border-top: 1px solid var(--bs-border-color);
+  }
+
+  .delco-informe-acciones-grupo form,
+  .delco-informe-btn {
+    flex: 1 1 auto;
+  }
+
+  .delco-informe-btn {
+    width: 100%;
+  }
+}
+
+.delco-campo-foto-bloque {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.45rem;
+}
+
+.delco-foto-descargar {
+  align-self: flex-start;
 }
 
 .delco-campo-foto {
@@ -3960,4 +4126,78 @@ a.delco-catalogo-chip:hover {
   .delco-action-label-sm {
     display: inline;
   }
+}
+
+.delco-validacion-cabeza {
+  background: var(--bs-card-bg, var(--bs-body-bg));
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.9rem;
+  padding: 0.9rem 1rem;
+}
+
+.delco-validacion-titulo {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.delco-validacion-resumen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.delco-validacion-cifra {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  padding: 0.35rem 0.7rem;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 999px;
+  background: var(--bs-tertiary-bg);
+  color: inherit;
+  text-decoration: none;
+  line-height: 1.2;
+}
+
+.delco-validacion-cifra span {
+  color: var(--bs-secondary-color);
+  font-size: 0.78rem;
+}
+
+.delco-validacion-cifra strong {
+  font-size: 0.95rem;
+}
+
+.delco-validacion-cifra.is-alerta strong {
+  color: #b02a37;
+}
+
+a.delco-validacion-cifra:hover {
+  border-color: var(--delco-accent, #4a90e2);
+}
+
+.delco-validacion-descarga {
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.9rem;
+  background: var(--bs-card-bg, var(--bs-body-bg));
+  padding: 0.55rem 0.9rem;
+}
+
+.delco-validacion-descarga summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.92rem;
+}
+
+.delco-validacion-descarga form {
+  margin-top: 0.75rem;
+  padding-bottom: 0.35rem;
+}
+
+.delco-validacion .delco-catalogo-filters {
+  padding: 0.75rem 0.9rem;
 }

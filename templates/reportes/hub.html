@@ -80,11 +80,11 @@
           </div>
         </div>
         <div class="delco-filtro-activos js-filtro-activos">
-          {% if query %}<a class="delco-filtro-chip" href="?{% url_sin 'query' %}"><span class="delco-filtro-chip-tipo">Formulario</span><span>{{ query }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-          {% if asignado %}<a class="delco-filtro-chip" href="?{% url_sin 'asignado' %}"><span class="delco-filtro-chip-tipo">Asignado a</span><span>{{ asignado }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-          {% if fecha_desde or fecha_hasta %}<a class="delco-filtro-chip" href="?{% url_sin 'fecha_desde' 'fecha_hasta' %}"><span class="delco-filtro-chip-tipo">Fecha</span><span>{{ fecha_desde|default:"…" }} → {{ fecha_hasta|default:"…" }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-          {% if tecnico %}<a class="delco-filtro-chip" href="?{% url_sin 'tecnico' %}"><span class="delco-filtro-chip-tipo">Técnico</span><span>{{ tecnico }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-          {% if num_cliente %}<a class="delco-filtro-chip" href="?{% url_sin 'num_cliente' %}"><span class="delco-filtro-chip-tipo">N° cliente</span><span>{{ num_cliente }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
+          {% if query %}{% filtro_chip "Formulario" "query" %}{{ query }}{% endfiltro_chip %}{% endif %}
+          {% if asignado %}{% filtro_chip "Asignado a" "asignado" %}{{ asignado }}{% endfiltro_chip %}{% endif %}
+          {% if fecha_desde or fecha_hasta %}{% filtro_chip "Fecha" "fecha_desde,fecha_hasta" %}{{ fecha_desde|default:"…" }} → {{ fecha_hasta|default:"…" }}{% endfiltro_chip %}{% endif %}
+          {% if tecnico %}{% filtro_chip "Técnico" "tecnico" %}{{ tecnico }}{% endfiltro_chip %}{% endif %}
+          {% if num_cliente %}{% filtro_chip "N° cliente" "num_cliente" %}{{ num_cliente }}{% endfiltro_chip %}{% endif %}
           {% if tiene_filtros %}<a class="delco-filtro-limpiar" href="{% url 'reportes_hub' %}">Quitar filtros</a>{% endif %}
         </div>
       </div>

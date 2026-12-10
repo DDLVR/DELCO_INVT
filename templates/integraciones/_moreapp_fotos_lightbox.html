@@ -1,7 +1,12 @@
 <div class="delco-foto-lightbox" id="delcoFotoLightbox" hidden>
   <div class="delco-foto-lightbox-bar">
     <h2 class="h6 mb-0" id="delcoFotoLightboxTitle">Evidencia</h2>
-    <button type="button" class="btn-close btn-close-white" data-delco-foto-close aria-label="Cerrar"></button>
+    <div class="d-flex align-items-center gap-2">
+      <a class="btn btn-sm btn-light" id="delcoFotoLightboxDescargar" href="#" download data-delco-full-nav="1">
+        <i class="bi bi-download"></i> Descargar
+      </a>
+      <button type="button" class="btn-close btn-close-white" data-delco-foto-close aria-label="Cerrar"></button>
+    </div>
   </div>
   <button type="button" class="delco-foto-nav delco-foto-prev d-none" data-delco-foto-prev aria-label="Foto anterior">
     <i class="bi bi-chevron-left"></i>
@@ -22,6 +27,7 @@
   var prevBtn = box.querySelector('[data-delco-foto-prev]');
   var nextBtn = box.querySelector('[data-delco-foto-next]');
   var closeBtn = box.querySelector('[data-delco-foto-close]');
+  var downloadBtn = document.getElementById('delcoFotoLightboxDescargar');
   var index = 0;
 
   function show(i) {
@@ -31,6 +37,11 @@
     img.src = (thumb && thumb.currentSrc) || link.getAttribute('href');
     img.alt = link.getAttribute('data-title') || '';
     title.textContent = link.getAttribute('data-title') || 'Evidencia';
+    if (downloadBtn) {
+      var descarga = link.getAttribute('data-download') || link.getAttribute('href') || '';
+      downloadBtn.href = descarga || '#';
+      downloadBtn.hidden = !descarga;
+    }
     var many = thumbs.length > 1;
     prevBtn.classList.toggle('d-none', !many);
     nextBtn.classList.toggle('d-none', !many);

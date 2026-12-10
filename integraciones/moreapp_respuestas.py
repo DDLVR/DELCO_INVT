@@ -528,3 +528,256 @@ def campo_tiene_valor(campo: Dict[str, Any]) -> bool:
         if any(campo_tiene_valor(item) for item in fila):
             return True
     return False
+
+
+_UUID_RE = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
+_EPOCH_RE = re.compile(r"^\d{12,13}$")
+_ISO_DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})(?:[T ].*)?$")
+_GEO_NOMBRES = (
+    "location",
+    "ubicacion",
+    "ubicación",
+    "geolocalizacion",
+    "geolocalización",
+    "georeferencia",
+    "georreferencia",
+)
+
+
+def texto_amigable(valor: Any) -> str:
+    """Fecha legible para quien revisa el informe. El resto queda igual."""
+    texto = "" if valor is None else str(valor).strip()
+    if not texto:
+        return ""
+    coincidencia = _ISO_DATE_RE.match(texto)
+    if coincidencia:
+        return "%s/%s/%s" % (coincidencia.group(3), coincidencia.group(2), coincidencia.group(1))
+    if _EPOCH_RE.match(texto) and len(texto) == 13 and texto.startswith("1"):
+        try:
+            from datetime import datetime, timezone as dt_timezone
+
+            from django.utils import timezone
+
+            instante = datetime.fromtimestamp(int(texto) / 1000.0, tz=dt_timezone.utc)
+            return timezone.localtime(instante).strftime("%d/%m/%Y")
+        except (OverflowError, OSError, ValueError):
+            return texto
+    return texto
+
+
+def _etiqueta_amigable(label: Any) -> str:
+    texto = str(label or "").strip()
+    if texto and (texto.isupper() or texto.islower()):
+        texto = texto.lower()
+        return texto[:1].upper() + texto[1:]
+    return texto
+
+
+def _nombre_campo(campo: Dict[str, Any]) -> str:
+    return ("%s %s" % (campo.get("key") or "", campo.get("label") or "")).strip().lower()
+
+
+def _es_campo_geo(campo: Dict[str, Any]) -> bool:
+    nombre = _nombre_campo(campo)
+    if any(token in nombre for token in _GEO_NOMBRES):
+        return True
+    return "google.com/maps" in str(campo.get("text") or "").lower()
+
+
+def _parece_fecha(campo: Dict[str, Any], texto: str) -> bool:
+    nombre = _nombre_campo(campo)
+    if any(token in nombre for token in ("fecha", "date")):
+        return True
+    return bool(_EPOCH_RE.match(texto) and len(texto) == 13 and texto.startswith("1"))
+
+
+def _es_imagen(archivo: Dict[str, Any]) -> bool:
+    return bool(archivo.get("is_image") or archivo.get("kind") == "image")
+
+
+def _limpiar_campo(campo: Dict[str, Any]) -> Dict[str, Any]:
+    texto = str(campo.get("text") or "").strip()
+    if _parece_fecha(campo, texto):
+        texto = texto_amigable(texto)
+    archivos = list(campo.get("files") or [])
+    if archivos and (_UUID_RE.match(texto) or texto.lower().startswith("gridfs://")):
+        texto = ""
+    return {
+        "key": campo.get("key"),
+        "label": _etiqueta_amigable(campo.get("label") or campo.get("key") or ""),
+        "text": texto,
+        "files": archivos,
+        "children": [],
+        "rows": [],
+        "wide": bool(campo.get("wide")),
+    }
+
+
+def _valor_resumen(valor: Any) -> str:
+    if valor in (None, "", "—", "-"):
+        return ""
+    if isinstance(valor, (dict, list)):
+        return ""
+    return texto_amigable(valor)
+
+
+def _textos_respuestas(campos: Optional[List[Dict[str, Any]]]) -> List[Tuple[str, str]]:
+    filas: List[Tuple[str, str]] = []
+
+    def walk(items: Optional[List[Dict[str, Any]]]) -> None:
+        for campo in items or []:
+            if not isinstance(campo, dict):
+                continue
+            texto = str(campo.get("text") or "").strip()
+            if texto:
+                filas.append((_nombre_campo(campo), texto_amigable(texto) if _parece_fecha(campo, texto) else texto))
+            walk(campo.get("children") or [])
+            for fila in campo.get("rows") or []:
+                walk(fila)
+
+    walk(campos)
+    return filas
+
+
+def _primer_texto(filas: List[Tuple[str, str]], tokens: Tuple[str, ...], excluir: Tuple[str, ...] = ()) -> str:
+    for nombre, texto in filas:
+        if excluir and any(token in nombre for token in excluir):
+            continue
+        if any(token in nombre for token in tokens):
+            return texto
+    return ""
+
+
+def resumen_trabajo(
+    datos: Optional[Dict[str, Any]],
+    respuestas: Optional[List[Dict[str, Any]]] = None,
+) -> List[Dict[str, str]]:
+    """Lo que más importa al revisar: qué se hizo, dónde y quién."""
+    d = datos if isinstance(datos, dict) else {}
+    filas = _textos_respuestas(respuestas)
+    trabajo = _valor_resumen(d.get("trabajo_principal") or d.get("trabajo") or d.get("actividad"))
+    if not trabajo:
+        trabajo = (
+            _primer_texto(
+                filas,
+                ("trabajo", "resultado", "actividad", "diagnostico", "diagnóstico"),
+                excluir=("fecha",),
+            )
+            or _primer_texto(filas, ("observacion", "observación", "observacin"))
+        )
+    incidencia = _valor_resumen(d.get("actividad"))
+    if incidencia and incidencia == trabajo:
+        incidencia = ""
+    observacion = _valor_resumen(d.get("observacion")) or _primer_texto(
+        filas, ("observacion", "observación", "observacin")
+    )
+    if observacion and observacion == trabajo:
+        observacion = ""
+    direccion = " · ".join(
+        parte for parte in (_valor_resumen(d.get("cliente_direccion")), _valor_resumen(d.get("cliente_comuna"))) if parte
+    )
+    if not direccion:
+        direccion = " · ".join(
+            parte
+            for parte in (
+                _primer_texto(filas, ("direccion", "dirección")),
+                _primer_texto(filas, ("comuna",)),
+            )
+            if parte
+        )
+    cliente = _valor_resumen(d.get("cliente_nombre") or d.get("cliente_codigo"))
+    if not cliente:
+        cliente = _primer_texto(filas, ("cliente", "nrocliente", "n° cliente", "n cliente"), excluir=("mantenimiento",))
+    estado = _valor_resumen(d.get("estado")) or _primer_texto(filas, ("estado",))
+    tecnico = _valor_resumen(d.get("tecnico_responsable")) or _primer_texto(filas, ("tecnico", "técnico"))
+    fecha = _valor_resumen(d.get("fecha_trabajo")) or _primer_texto(filas, ("fecha de trabajo", "fecha de la visita", "fecha trabajo"))
+    pares = [
+        ("Qué se hizo", trabajo),
+        ("Estado", estado),
+        ("Tipo de incidencia", incidencia),
+        ("Diagnóstico", _valor_resumen(d.get("diagnostico"))),
+        ("Observación", observacion),
+        ("Técnico", tecnico),
+        ("Fecha del trabajo", fecha),
+        ("Cliente", cliente),
+        ("Dirección", direccion),
+    ]
+    return [{"label": label, "value": value} for label, value in pares if value]
+
+
+def preparar_informe_amigable(
+    respuestas: Optional[List[Dict[str, Any]]],
+    datos: Optional[Dict[str, Any]] = None,
+    fotos: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """Separa fotos, respuestas y ubicación para mostrar el informe en ese orden."""
+    fotos_vista: List[Dict[str, Any]] = []
+    geo_vista: List[Dict[str, Any]] = []
+
+    def recoger(campos: Optional[List[Dict[str, Any]]], destino: List[Dict[str, Any]]) -> None:
+        for campo in campos or []:
+            if not isinstance(campo, dict):
+                continue
+            if _es_campo_geo(campo):
+                limpio_geo = _limpiar_campo(campo)
+                if limpio_geo.get("text"):
+                    limpio_geo["text"] = str(limpio_geo["text"]).split("\n")[0].strip()
+                    geo_vista.append(limpio_geo)
+                continue
+            limpio = _limpiar_campo(campo)
+            imagenes = [archivo for archivo in limpio["files"] if _es_imagen(archivo)]
+            if imagenes:
+                fotos_vista.append({"label": limpio["label"] or "Foto", "files": imagenes})
+            limpio["files"] = [archivo for archivo in limpio["files"] if not _es_imagen(archivo)]
+            hijos: List[Dict[str, Any]] = []
+            recoger(campo.get("children") or [], hijos)
+            limpio["children"] = hijos
+            filas: List[List[Dict[str, Any]]] = []
+            for fila in campo.get("rows") or []:
+                fila_limpia: List[Dict[str, Any]] = []
+                recoger(fila, fila_limpia)
+                if fila_limpia:
+                    filas.append(fila_limpia)
+            limpio["rows"] = filas
+            if limpio["files"]:
+                limpio["wide"] = True
+            if limpio["text"] or limpio["files"] or limpio["children"] or limpio["rows"]:
+                destino.append(limpio)
+
+    respuestas_vista: List[Dict[str, Any]] = []
+    recoger(respuestas or [], respuestas_vista)
+
+    if not fotos_vista:
+        for foto in fotos or []:
+            if not isinstance(foto, dict):
+                continue
+            file_id = str(foto.get("gridfs_id") or "").strip()
+            url = str(foto.get("media_url") or foto.get("url") or "")
+            if not url and file_id:
+                url = _archivo_url(file_id)
+            elif not foto.get("disponible") and not file_id:
+                url = ""
+            download_url = _archivo_url(file_id, download=True) if file_id else url
+            fotos_vista.append(
+                {
+                    "label": foto.get("label") or "Foto",
+                    "files": [
+                        {
+                            "url": url if (foto.get("disponible") or file_id) else "",
+                            "download_url": download_url,
+                            "is_image": "1",
+                            "name": foto.get("label") or foto.get("nombre_archivo") or "Foto",
+                        }
+                    ],
+                }
+            )
+
+    return {
+        "resumen": resumen_trabajo(datos, respuestas),
+        "fotos": fotos_vista,
+        "respuestas": respuestas_vista,
+        "geo_campos": geo_vista,
+        "fecha_trabajo": _valor_resumen((datos or {}).get("fecha_trabajo")),
+    }

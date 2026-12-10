@@ -258,13 +258,13 @@
           </div>
         </div>
         <div class="delco-filtro-activos js-filtro-activos">
-          {% if q %}<a class="delco-filtro-chip" href="?{% url_sin 'q' %}"><span class="delco-filtro-chip-tipo">Buscar</span><span>{{ q }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-          {% if estado_actual %}<a class="delco-filtro-chip" href="?{% url_sin 'estado' %}"><span class="delco-filtro-chip-tipo">Estado</span><span>{% for codigo, nombre in estados_choices %}{% if estado_actual == codigo %}{{ nombre }}{% endif %}{% endfor %}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-          {% if alerta_actual %}<a class="delco-filtro-chip" href="?{% url_sin 'alerta' %}"><span class="delco-filtro-chip-tipo">Alertas</span><span>{% if alerta_actual == 'critica' %}Solo críticas{% else %}Solo con alerta{% endif %}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-          {% if bloqueo_actual %}<a class="delco-filtro-chip" href="?{% url_sin 'bloqueo' %}"><span class="delco-filtro-chip-tipo">Bloqueo</span><span>Solo con bloqueo</span><i class="bi bi-x-lg"></i></a>{% endif %}
-          {% if revision_actual %}<a class="delco-filtro-chip" href="?{% url_sin 'revision' %}"><span class="delco-filtro-chip-tipo">Revisión</span><span>{% for codigo, nombre in revision_choices %}{% if revision_actual == codigo %}{{ nombre }}{% endif %}{% endfor %}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-          {% if formulario_actual %}<a class="delco-filtro-chip" href="?{% url_sin 'formulario' %}"><span class="delco-filtro-chip-tipo">Formulario</span><span>{{ formulario_actual }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-          {% if kpi_actual %}<a class="delco-filtro-chip" href="?{% url_sin 'kpi' %}"><span class="delco-filtro-chip-tipo">Indicador</span><span>{{ kpi_actual }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
+          {% if q %}{% filtro_chip "Buscar" "q" %}{{ q }}{% endfiltro_chip %}{% endif %}
+          {% if estado_actual %}{% filtro_chip "Estado" "estado" %}{% for codigo, nombre in estados_choices %}{% if estado_actual == codigo %}{{ nombre }}{% endif %}{% endfor %}{% endfiltro_chip %}{% endif %}
+          {% if alerta_actual %}{% filtro_chip "Alertas" "alerta" %}{% if alerta_actual == 'critica' %}Solo críticas{% else %}Solo con alerta{% endif %}{% endfiltro_chip %}{% endif %}
+          {% if bloqueo_actual %}{% filtro_chip "Bloqueo" "bloqueo" %}Solo con bloqueo{% endfiltro_chip %}{% endif %}
+          {% if revision_actual %}{% filtro_chip "Revisión" "revision" %}{% for codigo, nombre in revision_choices %}{% if revision_actual == codigo %}{{ nombre }}{% endif %}{% endfor %}{% endfiltro_chip %}{% endif %}
+          {% if formulario_actual %}{% filtro_chip "Formulario" "formulario" %}{{ formulario_actual }}{% endfiltro_chip %}{% endif %}
+          {% if kpi_actual %}{% filtro_chip "Indicador" "kpi" %}{{ kpi_actual }}{% endfiltro_chip %}{% endif %}
           {% if q or estado_actual or alerta_actual or bloqueo_actual or revision_actual or formulario_actual or kpi_actual %}
           <a class="delco-filtro-limpiar" href="{% url 'reportes_moreapp_list' %}">Quitar filtros</a>
           {% endif %}

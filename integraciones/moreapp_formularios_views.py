@@ -5,6 +5,7 @@ from __future__ import annotations
 from django.contrib import messages
 from django.db import transaction
 from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
 from web.decorators import admin_only, any_intranet_user
@@ -105,9 +106,44 @@ def contexto_formularios_asignados(request, *, todos: bool = False):
     return context
 
 
+def _contexto_validacion_formularios():
+    from web.validacion_asignacion import (
+        ROLES_VALIDAN_OPCIONES,
+        catalogo_formularios_validacion,
+        configuracion_validacion_activa,
+    )
+
+    return {
+        "formularios_validacion": catalogo_formularios_validacion(),
+        "roles_validacion": ROLES_VALIDAN_OPCIONES,
+        "configurada": configuracion_validacion_activa(),
+        "funcion_validacion": True,
+        "puede_configurar_validacion": True,
+        "es_admin": True,
+    }
+
+
 @any_intranet_user
 def formularios_list_view(request):
-    context = contexto_formularios_asignados(request, todos=getattr(request.user, "rol", "") == "ADMIN")
+    es_admin = getattr(request.user, "rol", "") == "ADMIN"
+    if request.method == "POST":
+        if not es_admin or request.POST.get("accion") != "validacion":
+            messages.error(request, "Solo un administrador puede elegir qué formularios se validan.")
+            return redirect("moreapp_formularios_list")
+        from web.moreapp_avisos import invalidar_caches_aviso_moreapp
+        from web.validacion_asignacion import guardar_formularios_validacion
+
+        guardar_formularios_validacion(request)
+        invalidar_caches_aviso_moreapp()
+        messages.success(request, "Quedó guardado qué formularios se validan y qué rol los revisa.")
+        return redirect(reverse("moreapp_formularios_list") + "?funcion=validacion")
+
+    if es_admin and (request.GET.get("funcion") or "").strip() == "validacion":
+        return render(request, "integraciones/moreapp_formularios.html", _contexto_validacion_formularios())
+
+    context = contexto_formularios_asignados(request, todos=es_admin)
+    context["funcion_validacion"] = False
+    context["puede_configurar_validacion"] = es_admin
     return render(request, "integraciones/moreapp_formularios.html", context)
 
 

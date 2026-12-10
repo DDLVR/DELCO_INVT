@@ -2255,7 +2255,195 @@ def _texto_location(valor) -> str:
     return _as_text(valor)
 
 
+def _clave_tecnico_norm(texto: Any) -> str:
+    """Clave de formulario sin acentos ni separadores, para reconocer al técnico."""
+    valor = unicodedata.normalize('NFKD', str(texto or ''))
+    valor = ''.join(c for c in valor if not unicodedata.combining(c)).lower()
+    return ''.join(c for c in valor if c.isalnum())
+
+
+def _nombre_persona_moreapp(valor: Any) -> str:
+    """Nombre visible de un técnico, venga como texto, lista u objeto del formulario."""
+    if valor is None or isinstance(valor, bool):
+        return ''
+    if isinstance(valor, (int, float)):
+        return ''
+    if isinstance(valor, str):
+        texto = ' '.join(valor.split()).strip()
+        if not texto or texto[:1] in '{[':
+            return ''
+        return texto
+    if isinstance(valor, list):
+        partes = []
+        for item in valor:
+            nombre = _nombre_persona_moreapp(item)
+            if nombre and nombre not in partes:
+                partes.append(nombre)
+        return ', '.join(partes)
+    if isinstance(valor, dict):
+        for clave in ('NOMBRES', 'nombres', 'nombre', 'NOMBRE', 'name', 'label', 'value'):
+            nombre = _nombre_persona_moreapp(valor.get(clave))
+            if nombre:
+                return nombre
+        return ''
+    return ''
+
+
+def _es_clave_tecnico_responsable(clave: Any) -> bool:
+    """True si el campo del formulario es el técnico responsable."""
+    k = _clave_tecnico_norm(clave)
+    if not k:
+        return False
+    if any(parte in k for parte in ('asistente', 'auxiliar', 'assistant')):
+        return False
+    if k == 'realizadopor' or k.endswith('realizadopor'):
+        return True
+    if 'inspector' in k and ('tecnic' in k or 'tcnic' in k):
+        return True
+    if ('tecnico' in k or 'tcnico' in k) and 'responsable' in k:
+        return True
+    if k in ('tecnico', 'tcnico', 'tecnicodelco', 'tecnicoresponsable'):
+        return True
+    return False
+
+
+def _es_clave_tecnico_asistente(clave: Any) -> bool:
+    k = _clave_tecnico_norm(clave)
+    if not k:
+        return False
+    return ('asistente' in k or 'auxiliar' in k) and ('tecnico' in k or 'tcnico' in k or 'tecnic' in k)
+
+
+def _buscar_nombre_tecnico(obj: Any, predicado, profundidad: int = 0) -> str:
+    if not isinstance(obj, dict) or profundidad > 2:
+        return ''
+    hallados = []
+    for clave, valor in obj.items():
+        if predicado(clave):
+            nombre = _nombre_persona_moreapp(valor)
+            if nombre:
+                prioridad = 0 if 'responsable' in _clave_tecnico_norm(clave) or 'inspector' in _clave_tecnico_norm(clave) else 1
+                hallados.append((prioridad, nombre))
+            continue
+        if isinstance(valor, dict):
+            nombre = _buscar_nombre_tecnico(valor, predicado, profundidad + 1)
+            if nombre:
+                hallados.append((2, nombre))
+        elif isinstance(valor, list):
+            for item in valor[:8]:
+                if isinstance(item, dict):
+                    nombre = _buscar_nombre_tecnico(item, predicado, profundidad + 1)
+                    if nombre:
+                        hallados.append((2, nombre))
+    if not hallados:
+        return ''
+    hallados.sort(key=lambda item: item[0])
+    return hallados[0][1]
+
+
+def nombre_tecnico_responsable_payload(payload: Any) -> str:
+    """Técnico responsable leído del formulario, aunque el campo cambie de nombre."""
+    if not isinstance(payload, dict):
+        return ''
+    data = payload.get('data') if isinstance(payload.get('data'), dict) else payload
+    return _buscar_nombre_tecnico(data, _es_clave_tecnico_responsable)
+
+
+def _tiene_campo_tecnico_responsable(obj: Any, profundidad: int = 0) -> bool:
+    if not isinstance(obj, dict) or profundidad > 2:
+        return False
+    for clave, valor in obj.items():
+        if _es_clave_tecnico_responsable(clave):
+            return True
+        if isinstance(valor, dict) and _tiene_campo_tecnico_responsable(valor, profundidad + 1):
+            return True
+        if isinstance(valor, list):
+            for item in valor[:8]:
+                if isinstance(item, dict) and _tiene_campo_tecnico_responsable(item, profundidad + 1):
+                    return True
+    return False
+
+
+def _tecnico_por_correo_del_formulario(registro) -> str:
+    """Si el formulario no trae técnico, usa el nombre único asociado al correo de quien lo envió."""
+    payload = getattr(registro, "datos_recibidos", None)
+    if not isinstance(payload, dict):
+        return ""
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+    if _tiene_campo_tecnico_responsable(data):
+        return ""
+    info = payload.get("info") if isinstance(payload.get("info"), dict) else {}
+    correo = str((data.get("email") if isinstance(data, dict) else "") or info.get("userId") or "").strip()
+    if "@" not in correo:
+        return ""
+    try:
+        from ordenes_trabajo.models import IntegracionMoreApp
+    except Exception:
+        return ""
+    nombres = set()
+    otros = (
+        IntegracionMoreApp.objects.filter(eliminado=False, datos_recibidos__info__userId=correo)
+        .exclude(pk=getattr(registro, "pk", None) or 0)
+        .only("datos_procesados", "datos_recibidos")[:60]
+    )
+    for otro in otros:
+        datos = otro.datos_procesados if isinstance(otro.datos_procesados, dict) else {}
+        nombre = str(datos.get("tecnico_responsable") or "").strip()
+        if not nombre or nombre[:1] in "{[":
+            nombre = nombre_tecnico_responsable_payload(otro.datos_recibidos)
+        if nombre:
+            nombres.add(nombre)
+        if len(nombres) > 1:
+            return ""
+    if len(nombres) == 1:
+        return next(iter(nombres))
+    return ""
+
+
+def tecnico_responsable_visible(registro) -> str:
+    """Técnico responsable para mostrar, aunque el informe ya esté guardado sin ese dato."""
+    datos = registro.datos_procesados if isinstance(getattr(registro, "datos_procesados", None), dict) else {}
+    actual = str(datos.get("tecnico_responsable") or "").strip()
+    if actual and actual[:1] not in "{[":
+        return actual
+    hallado = nombre_tecnico_responsable_payload(getattr(registro, "datos_recibidos", None))
+    if hallado:
+        return hallado
+    certelec = str(datos.get("tecnico_certelec") or "").strip()
+    if certelec:
+        return certelec
+    return _tecnico_por_correo_del_formulario(registro)
+
+
+def nombre_tecnico_asistente_payload(payload: Any) -> str:
+    """Técnico asistente leído del formulario, si viene con otro nombre de campo."""
+    if not isinstance(payload, dict):
+        return ''
+    data = payload.get('data') if isinstance(payload.get('data'), dict) else payload
+    return _buscar_nombre_tecnico(data, _es_clave_tecnico_asistente)
+
+
 def _extraer_datos_normalizados(data: dict) -> Dict[str, Any]:
+    """
+    Extrae los campos operativos clave de un registration.json
+    y completa el técnico responsable cuando el formulario usa otro nombre de campo.
+    """
+    datos = _extraer_datos_normalizados_campos(data)
+    if not isinstance(datos, dict):
+        return datos
+    actual = _as_text(datos.get('tecnico_responsable'))
+    if not actual or actual[:1] in '{[':
+        hallado = nombre_tecnico_responsable_payload(data)
+        if hallado:
+            datos['tecnico_responsable'] = hallado
+    if not _as_text(datos.get('tecnico_asistente')):
+        asistente = nombre_tecnico_asistente_payload(data)
+        if asistente:
+            datos['tecnico_asistente'] = asistente
+    return datos
+
+
+def _extraer_datos_normalizados_campos(data: dict) -> Dict[str, Any]:
     """
     Extrae los campos operativos clave de un registration.json
     para consulta rápida en Reportes sin tener que parsear el JSON completo.

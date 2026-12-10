@@ -43,10 +43,10 @@
               </div>
               <div class="delco-filtro-activos js-filtro-activos">
                 {% if categoria_actual %}
-                <a class="delco-filtro-chip" href="?{% url_sin 'categoria' %}"><span class="delco-filtro-chip-tipo">Categoría</span><span>{% for value, label in categorias %}{% if value == categoria_actual %}{{ label }}{% endif %}{% endfor %}</span><i class="bi bi-x-lg"></i></a>
+                {% filtro_chip "Categoría" "categoria" %}{% for value, label in categorias %}{% if value == categoria_actual %}{{ label }}{% endif %}{% endfor %}{% endfiltro_chip %}
                 {% endif %}
                 {% if q %}
-                <a class="delco-filtro-chip" href="?{% url_sin 'q' %}"><span class="delco-filtro-chip-tipo">Buscar</span><span>{{ q }}</span><i class="bi bi-x-lg"></i></a>
+                {% filtro_chip "Buscar" "q" %}{{ q }}{% endfiltro_chip %}
                 {% endif %}
                 {% if categoria_actual or q %}
                 <a class="delco-filtro-limpiar" href="?{% url_sin 'categoria' 'q' %}">Quitar filtros</a>

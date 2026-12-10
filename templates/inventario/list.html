@@ -198,13 +198,13 @@
                         </div>
                       </div>
                       <div class="delco-filtro-activos js-filtro-activos">
-                        {% if estado_seleccionado %}<a class="delco-filtro-chip" href="?{% url_sin 'estado' %}"><span class="delco-filtro-chip-tipo">Estado</span><span>{{ estado_filtro_label }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-                        {% if busqueda %}<a class="delco-filtro-chip" href="?{% url_sin 'q' 'campo' %}"><span class="delco-filtro-chip-tipo">Buscar</span><span>{{ busqueda }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-                        {% if proyecto_seleccionado %}<a class="delco-filtro-chip" href="?{% url_sin 'proyecto' %}"><span class="delco-filtro-chip-tipo">Proyecto</span><span>{{ proyecto_seleccionado }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-                        {% if tipo_medidor_seleccionado %}<a class="delco-filtro-chip" href="?{% url_sin 'tipo_medidor' %}"><span class="delco-filtro-chip-tipo">Tipo medidor</span><span>{{ tipo_medidor_seleccionado }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-                        {% if caja_seleccionada %}<a class="delco-filtro-chip" href="?{% url_sin 'caja' %}"><span class="delco-filtro-chip-tipo">Caja</span><span>{{ caja_seleccionada }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-                        {% if fecha_recepcion_desde or fecha_recepcion_hasta %}<a class="delco-filtro-chip" href="?{% url_sin 'fecha_recepcion_desde' 'fecha_recepcion_hasta' %}"><span class="delco-filtro-chip-tipo">Fecha recepción</span><span>{{ fecha_recepcion_desde|default:"…" }} → {{ fecha_recepcion_hasta|default:"…" }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-                        {% if fecha_entrega_desde or fecha_entrega_hasta %}<a class="delco-filtro-chip" href="?{% url_sin 'fecha_entrega_desde' 'fecha_entrega_hasta' %}"><span class="delco-filtro-chip-tipo">Fecha entrega</span><span>{{ fecha_entrega_desde|default:"…" }} → {{ fecha_entrega_hasta|default:"…" }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
+                        {% if estado_seleccionado %}{% filtro_chip "Estado" "estado" %}{{ estado_filtro_label }}{% endfiltro_chip %}{% endif %}
+                        {% if busqueda %}{% filtro_chip "Buscar" "q,campo" %}{{ busqueda }}{% endfiltro_chip %}{% endif %}
+                        {% if proyecto_seleccionado %}{% filtro_chip "Proyecto" "proyecto" %}{{ proyecto_seleccionado }}{% endfiltro_chip %}{% endif %}
+                        {% if tipo_medidor_seleccionado %}{% filtro_chip "Tipo medidor" "tipo_medidor" %}{{ tipo_medidor_seleccionado }}{% endfiltro_chip %}{% endif %}
+                        {% if caja_seleccionada %}{% filtro_chip "Caja" "caja" %}{{ caja_seleccionada }}{% endfiltro_chip %}{% endif %}
+                        {% if fecha_recepcion_desde or fecha_recepcion_hasta %}{% filtro_chip "Fecha recepción" "fecha_recepcion_desde,fecha_recepcion_hasta" %}{{ fecha_recepcion_desde|default:"…" }} → {{ fecha_recepcion_hasta|default:"…" }}{% endfiltro_chip %}{% endif %}
+                        {% if fecha_entrega_desde or fecha_entrega_hasta %}{% filtro_chip "Fecha entrega" "fecha_entrega_desde,fecha_entrega_hasta" %}{{ fecha_entrega_desde|default:"…" }} → {{ fecha_entrega_hasta|default:"…" }}{% endfiltro_chip %}{% endif %}
                         {% if estado_seleccionado or busqueda or proyecto_seleccionado or tipo_medidor_seleccionado or caja_seleccionada or fecha_recepcion_desde or fecha_recepcion_hasta or fecha_entrega_desde or fecha_entrega_hasta %}
                         <a class="delco-filtro-limpiar" id="btnLimpiarFiltroTabla" href="{% url 'inventario_list' %}?tipo={{ tipo }}&per_page={{ per_page }}">Quitar filtros</a>
                         {% endif %}

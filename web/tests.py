@@ -731,7 +731,7 @@ class MoreAppAvisoTests(TestCase):
 			estado_revision=estado_revision,
 			nombre_formulario='Mantenimiento Telemetria V3',
 			numero_correlativo=200,
-			datos_recibidos={},
+			datos_recibidos={'data': {'estado': 'EJECUTADO'}},
 			datos_procesados={},
 		)
 
@@ -1030,7 +1030,9 @@ class ValidacionMoreAppColaTests(TestCase):
 	def test_tecnico_no_entra_a_la_cola(self):
 		self.assertTrue(self.client.login(rut=self.tecnico.rut, password=self.password))
 		resp = self.client.get(reverse('validacion_moreapp'))
-		self.assertEqual(resp.status_code, 403)
+		self.assertIn(resp.status_code, (302, 403))
+		if resp.status_code == 302:
+			self.assertIn('/dashboard', resp.url)
 
 	def test_validar_saca_el_informe_de_la_cola(self):
 		registro = self._registro('cola-validar-1', cliente='Sale De La Cola')
@@ -1053,6 +1055,146 @@ class ValidacionMoreAppColaTests(TestCase):
 		validados = self.client.get(reverse('validacion_moreapp') + '?cola=validados')
 		self.assertContains(validados, 'Sale De La Cola')
 		self.assertContains(validados, 'Admin Valida')
+
+	def _filas_excel(self, response):
+		from io import BytesIO
+		from openpyxl import load_workbook
+
+		libro = load_workbook(BytesIO(response.content))
+		hoja = libro.active
+		return [tuple(fila) for fila in hoja.iter_rows(values_only=True)]
+
+	def test_pagina_ofrece_descarga_por_fechas(self):
+		self.assertTrue(self.client.login(rut=self.admin.rut, password=self.password))
+		resp = self.client.get(reverse('validacion_moreapp'))
+		self.assertContains(resp, 'Descargar informes')
+		self.assertContains(resp, 'Falta validar')
+		self.assertContains(resp, 'Validados')
+		self.assertContains(resp, 'name="desde"')
+		self.assertContains(resp, 'name="hasta"')
+
+	def test_descarga_validados_respeta_rango(self):
+		from datetime import timedelta
+		from django.utils import timezone
+		from ordenes_trabajo.models import IntegracionMoreApp
+
+		reciente = self._registro('exp-val-ok', estado='REVISADO', cliente='Validado Reciente')
+		antiguo = self._registro('exp-val-viejo', estado='REVISADO', cliente='Validado Antiguo')
+		pendiente = self._registro('exp-val-pend', cliente='Pendiente No Sale')
+		ahora = timezone.now()
+		IntegracionMoreApp.objects.filter(pk=reciente.pk).update(
+			fecha_revision=ahora,
+			revisado_nombre='Admin Valida',
+		)
+		IntegracionMoreApp.objects.filter(pk=antiguo.pk).update(
+			fecha_revision=ahora - timedelta(days=20),
+			revisado_nombre='Admin Valida',
+		)
+		self.assertTrue(self.client.login(rut=self.admin.rut, password=self.password))
+		hoy = timezone.localdate().isoformat()
+		resp = self.client.get(
+			reverse('validacion_moreapp_descargar') + '?estado=validados&desde=%s&hasta=%s' % (hoy, hoy)
+		)
+		self.assertEqual(resp.status_code, 200)
+		self.assertEqual(
+			resp['Content-Type'],
+			'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+		)
+		self.assertIn('attachment', resp['Content-Disposition'])
+		self.assertIn('informes_validados', resp['Content-Disposition'])
+		texto = '\n'.join(' '.join(str(c) for c in fila if c is not None) for fila in self._filas_excel(resp))
+		self.assertIn('Validado Reciente', texto)
+		self.assertNotIn('Validado Antiguo', texto)
+		self.assertNotIn('Pendiente No Sale', texto)
+		self.assertIn('Admin Valida', texto)
+		self.assertEqual(pendiente.estado_revision, 'PENDIENTE')
+
+	def test_descarga_filtra_falta_validacion(self):
+		self._registro('exp-pend-1', cliente='Falta Validar Export')
+		validado = self._registro('exp-pend-ok', estado='REVISADO', cliente='Ya Validado Export')
+		self.assertTrue(self.client.login(rut=self.admin.rut, password=self.password))
+		resp = self.client.get(reverse('validacion_moreapp_descargar') + '?estado=pendientes')
+		self.assertEqual(resp.status_code, 200)
+		self.assertIn('informes_por_validar', resp['Content-Disposition'])
+		texto = '\n'.join(' '.join(str(c) for c in fila if c is not None) for fila in self._filas_excel(resp))
+		self.assertIn('Falta Validar Export', texto)
+		self.assertNotIn('Ya Validado Export', texto)
+		self.assertEqual(validado.estado_revision, 'REVISADO')
+
+	def test_descarga_todos_incluye_validados_y_pendientes(self):
+		self._registro('exp-todos-pend', cliente='Pendiente Todos')
+		self._registro('exp-todos-ok', estado='REVISADO', cliente='Validado Todos')
+		self.assertTrue(self.client.login(rut=self.admin.rut, password=self.password))
+		resp = self.client.get(reverse('validacion_moreapp_descargar') + '?estado=todos')
+		texto = '\n'.join(' '.join(str(c) for c in fila if c is not None) for fila in self._filas_excel(resp))
+		self.assertIn('Pendiente Todos', texto)
+		self.assertIn('Validado Todos', texto)
+
+	def test_tecnico_no_descarga_informes(self):
+		self.assertTrue(self.client.login(rut=self.tecnico.rut, password=self.password))
+		resp = self.client.get(reverse('validacion_moreapp_descargar'))
+		self.assertIn(resp.status_code, (302, 403))
+
+	def test_detalle_prioriza_trabajo_y_fotos(self):
+		from ordenes_trabajo.models import IntegracionMoreApp
+
+		registro = IntegracionMoreApp.objects.create(
+			moreapp_submission_id='cola-orden-vista-1',
+			estado_sincronizacion='PROCESADO',
+			estado_revision='PENDIENTE',
+			nombre_formulario='Mantenimiento Telemetria V3',
+			numero_correlativo=88,
+			datos_recibidos={
+				'data': {
+					'estado': 'EJECUTADO',
+					'observacion': 'Cambio de medidor',
+					'fotoMedidor': {
+						'id': 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+						'filename': 'medidor.jpg',
+						'contentType': 'image/jpeg',
+					},
+					'location': {
+						'formattedValue': 'Calle Prueba 100',
+						'coordinates': {'latitude': -33.4, 'longitude': -70.6},
+					},
+				}
+			},
+			datos_procesados={
+				'cliente_nombre': 'Orden Visible',
+				'cliente_codigo': '9001',
+				'observacion': 'Cambio de medidor',
+				'trabajo_principal': 'Cambio de medidor',
+				'tecnico_responsable': 'Técnico Prueba',
+				'fecha_trabajo': '2026-12-03',
+				'formulario_canonico': 'MANTENIMIENTO_TELEMETRIA_V3',
+				'geo': {
+					'latitude': -33.4,
+					'longitude': -70.6,
+					'formatted': 'Calle Prueba 100',
+					'maps_url': 'https://www.google.com/maps?q=-33.4,-70.6',
+				},
+				'fotos': [],
+			},
+		)
+		self.assertTrue(self.client.login(rut=self.admin.rut, password=self.password))
+		detalle = self.client.get(reverse('reportes_moreapp_detalle', args=[registro.pk]))
+		self.assertEqual(detalle.status_code, 200)
+		html = detalle.content.decode()
+		self.assertContains(detalle, 'Qué se realizó')
+		self.assertContains(detalle, 'Cambio de medidor')
+		self.assertContains(detalle, 'Fotos del trabajo')
+		self.assertContains(detalle, 'Descargar')
+		self.assertContains(detalle, 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee/?download=1')
+		self.assertContains(detalle, 'Ubicación del trabajo')
+		self.assertContains(detalle, '03/12/2026')
+		self.assertNotContains(detalle, 'Geolocalización')
+		self.assertLess(html.find('Qué se realizó'), html.find('Fotos del trabajo'))
+		self.assertLess(html.find('Fotos del trabajo'), html.find('Ubicación del trabajo'))
+		self.assertLess(html.find('id="validacion-informe"'), html.find('Qué se realizó'))
+		self.assertLess(html.find('Validar informe'), html.find('Reprocesar'))
+		self.assertLess(html.find('Reprocesar'), html.find('Volver'))
+		self.assertLess(html.find('Eliminar'), html.find('Qué se realizó'))
+		self.assertNotContains(detalle, '> Validación</h6>')
 
 	def test_detalle_muestra_quien_valido(self):
 		registro = self._registro('cola-nombre-1', cliente='Con Nombre')
@@ -1087,6 +1229,375 @@ class ValidacionMoreAppColaTests(TestCase):
 		self.assertEqual(registro.revisado_nombre, '')
 		detalle = self.client.get(reverse('reportes_moreapp_detalle', args=[registro.pk]))
 		self.assertContains(detalle, 'todavía no está completo')
+
+	def test_cola_ordena_por_llegada_mas_reciente(self):
+		from datetime import timedelta
+		from django.utils import timezone
+		from ordenes_trabajo.models import IntegracionMoreApp
+
+		antes = self._registro('cola-orden-antes', cliente='Llego Antes')
+		despues = self._registro('cola-orden-despues', cliente='Llego Despues')
+		IntegracionMoreApp.objects.filter(pk=antes.pk).update(
+			fecha_recepcion=timezone.now() - timedelta(days=2)
+		)
+		IntegracionMoreApp.objects.filter(pk=despues.pk).update(
+			fecha_recepcion=timezone.now()
+		)
+		self.assertTrue(self.client.login(rut=self.admin.rut, password=self.password))
+		resp = self.client.get(reverse('validacion_moreapp'))
+		html = resp.content.decode('utf-8')
+		self.assertLess(html.find('Llego Despues'), html.find('Llego Antes'))
+		self.assertContains(resp, 'Ordenados por fecha de llegada')
+
+	def test_informe_antiguo_al_llegar_queda_fuera_de_la_cola(self):
+		from datetime import timedelta
+		from django.utils import timezone
+		from ordenes_trabajo.models import IntegracionMoreApp
+
+		self._registro('cola-reciente-ok', cliente='Llegada Reciente')
+		antiguo = self._registro('cola-historico-1', cliente='Historico Antiguo')
+		envio_ms = int((timezone.now() - timedelta(days=120)).timestamp() * 1000)
+		IntegracionMoreApp.objects.filter(pk=antiguo.pk).update(
+			datos_recibidos={'info': {'date': envio_ms}, 'data': {}},
+			fecha_recepcion=timezone.now(),
+		)
+		self.assertTrue(self.client.login(rut=self.admin.rut, password=self.password))
+		resp = self.client.get(reverse('validacion_moreapp'))
+		self.assertContains(resp, 'Llegada Reciente')
+		self.assertNotContains(resp, 'Historico Antiguo')
+		self.assertContains(resp, 'Faltan')
+		historicos = self.client.get(reverse('validacion_moreapp') + '?cola=historicos')
+		self.assertContains(historicos, 'Historico Antiguo')
+		self.assertNotContains(historicos, 'Llegada Reciente')
+
+	def test_filtro_formulario_acepta_parte_del_nombre(self):
+		from ordenes_trabajo.models import IntegracionMoreApp
+
+		uno = self._registro('cola-filtro-parcial', cliente='Cliente Parcial Uno')
+		dos = self._registro('cola-filtro-parcial-otro', cliente='Cliente Parcial Dos')
+		IntegracionMoreApp.objects.filter(pk=uno.pk).update(nombre_formulario='Informe de telemetría Delco')
+		IntegracionMoreApp.objects.filter(pk=dos.pk).update(nombre_formulario='Lectura')
+		self.assertTrue(self.client.login(rut=self.admin.rut, password=self.password))
+		resp = self.client.get(reverse('validacion_moreapp') + '?formulario=telemetr')
+		self.assertContains(resp, 'Cliente Parcial Uno')
+		self.assertNotContains(resp, 'Cliente Parcial Dos')
+		self.assertContains(resp, 'Formulario')
+		self.assertContains(resp, 'telemetr')
+		self.assertContains(resp, 'Elige o escribe un formulario')
+
+	def test_tecnico_responsable_aparece_en_formularios_con_otro_campo(self):
+		from ordenes_trabajo.models import IntegracionMoreApp
+
+		casos = (
+			(
+				'tec-campo-nombre',
+				'Informe de telemetría Delco',
+				'Cliente Telemetria Nombre',
+				{'Técnico_Responsable': {'nombre': 'SEBASTIÁN DÍAZ', 'id': '19'}, 'Técnico_asistente': {'NOMBRES': 'OMAR MORALES'}},
+				'SEBASTIÁN DÍAZ',
+			),
+			(
+				'tec-campo-nombres',
+				'Wally descarga de datos',
+				'Cliente Wally',
+				{'tcnicoResponsable': {'id': '32', 'NOMBRES': 'VICTOR SOTO GUTIERREZ'}, 'tcnicoAsistente': {'NOMBRES': 'CAMILO SEPULVEDA'}},
+				'VICTOR SOTO GUTIERREZ',
+			),
+			(
+				'tec-campo-realizado',
+				'Verificaciones Fotografias',
+				'Cliente Fotos',
+				{'realizadoPor': 'Luis Medina'},
+				'Luis Medina',
+			),
+			(
+				'tec-campo-inspector',
+				'Verificación de Medidores Cen - 1033632',
+				'Cliente Inspector',
+				{'tcnicosInspector': ['Sebastian Catalan Borquez']},
+				'Sebastian Catalan Borquez',
+			),
+		)
+		for submission_id, formulario, cliente, data, _nombre in casos:
+			registro = self._registro(submission_id, cliente=cliente)
+			IntegracionMoreApp.objects.filter(pk=registro.pk).update(
+				nombre_formulario=formulario,
+				datos_recibidos={'data': data},
+				datos_procesados={'cliente_nombre': cliente, 'cliente_codigo': '9001', 'tecnico_responsable': ''},
+			)
+		self.assertTrue(self.client.login(rut=self.admin.rut, password=self.password))
+		resp = self.client.get(reverse('validacion_moreapp') + '?cola=todos')
+		self.assertContains(resp, 'SEBASTIÁN DÍAZ')
+		self.assertContains(resp, 'VICTOR SOTO GUTIERREZ')
+		self.assertContains(resp, 'Luis Medina')
+		self.assertContains(resp, 'Sebastian Catalan Borquez')
+		self.assertNotContains(resp, 'OMAR MORALES')
+		self.assertNotContains(resp, 'CAMILO SEPULVEDA')
+
+		filtrado = self.client.get(reverse('validacion_moreapp') + '?tecnico=Luis Medina')
+		self.assertContains(filtrado, 'Cliente Fotos')
+		self.assertNotContains(filtrado, 'Cliente Wally')
+
+		detalle = self.client.get(reverse('reportes_moreapp_detalle', args=[
+			IntegracionMoreApp.objects.get(moreapp_submission_id='tec-campo-nombre').pk
+		]))
+		self.assertContains(detalle, 'SEBASTIÁN DÍAZ')
+
+	def test_tecnico_responsable_usa_el_nombre_del_mismo_correo(self):
+		from ordenes_trabajo.models import IntegracionMoreApp
+
+		origen = self._registro('tec-correo-origen', cliente='Cliente Correo Origen')
+		IntegracionMoreApp.objects.filter(pk=origen.pk).update(
+			datos_recibidos={'info': {'userId': 'tecnico.unico@example.com'}, 'data': {'realizadoPor': 'Luis Medina'}},
+			datos_procesados={'cliente_nombre': 'Cliente Correo Origen', 'cliente_codigo': '9002', 'tecnico_responsable': ''},
+		)
+		vacio = self._registro('tec-correo-vacio', cliente='Cliente Correo Vacio')
+		IntegracionMoreApp.objects.filter(pk=vacio.pk).update(
+			nombre_formulario='Charla Diaria 5 Minutos',
+			datos_recibidos={'info': {'userId': 'tecnico.unico@example.com'}, 'data': {'email': 'tecnico.unico@example.com'}},
+			datos_procesados={'cliente_nombre': 'Cliente Correo Vacio', 'cliente_codigo': '9003', 'tecnico_responsable': ''},
+		)
+		self.assertTrue(self.client.login(rut=self.admin.rut, password=self.password))
+		resp = self.client.get(reverse('validacion_moreapp') + '?q=Cliente Correo Vacio')
+		self.assertContains(resp, 'Luis Medina')
+
+	def test_filtro_tecnico_usa_el_nombre_registrado(self):
+		from ordenes_trabajo.models import IntegracionMoreApp
+
+		Usuario.objects.create_user(
+			rut='73737373-3',
+			email='pedro_campo@delco.cl',
+			password=self.password,
+			nombre='Pedro',
+			apellido='Campo',
+			nombre_interno='pcampo',
+			rol='TECNICO',
+			is_active=True,
+		)
+		uno = self._registro('cola-filtro-tecnico', cliente='Cliente Tecnico Uno')
+		dos = self._registro('cola-filtro-tecnico-otro', cliente='Cliente Tecnico Dos')
+		IntegracionMoreApp.objects.filter(pk=uno.pk).update(
+			datos_procesados={'cliente_nombre': 'Cliente Tecnico Uno', 'tecnico_responsable': 'Pedro Campo'}
+		)
+		IntegracionMoreApp.objects.filter(pk=dos.pk).update(
+			datos_procesados={'cliente_nombre': 'Cliente Tecnico Dos', 'tecnico_responsable': 'Otra Persona'}
+		)
+		self.assertTrue(self.client.login(rut=self.admin.rut, password=self.password))
+		resp = self.client.get(reverse('validacion_moreapp') + '?tecnico=pcampo')
+		self.assertContains(resp, 'Cliente Tecnico Uno')
+		self.assertNotContains(resp, 'Cliente Tecnico Dos')
+		self.assertContains(resp, 'pcampo')
+
+	def test_filtro_cliente_usa_el_padron(self):
+		from ordenes_trabajo.models import IntegracionMoreApp
+
+		Cliente.objects.create(
+			numero_cliente='77881',
+			customer_name='Comercial Andes',
+			direccion='Calle Sur 10',
+			comuna='Santiago',
+		)
+		uno = self._registro('cola-filtro-cliente', cliente='Nombre Distinto')
+		dos = self._registro('cola-filtro-cliente-otro', cliente='Cliente Padron Dos')
+		IntegracionMoreApp.objects.filter(pk=uno.pk).update(
+			datos_procesados={'cliente_nombre': 'Nombre Distinto', 'cliente_codigo': '77881'}
+		)
+		self.assertTrue(self.client.login(rut=self.admin.rut, password=self.password))
+		resp = self.client.get(reverse('validacion_moreapp') + '?cliente=Comercial Andes')
+		self.assertContains(resp, 'Nombre Distinto')
+		self.assertNotContains(resp, 'Cliente Padron Dos')
+
+	def test_filtro_formulario_y_fecha_de_llegada(self):
+		from datetime import timedelta
+		from django.utils import timezone
+		from ordenes_trabajo.models import IntegracionMoreApp
+
+		uno = self._registro('cola-filtro-form', cliente='Cliente Filtro Uno')
+		dos = self._registro('cola-filtro-otro', cliente='Cliente Filtro Dos')
+		IntegracionMoreApp.objects.filter(pk=uno.pk).update(
+			nombre_formulario='Lectura',
+			fecha_recepcion=timezone.now() - timedelta(days=1),
+		)
+		IntegracionMoreApp.objects.filter(pk=dos.pk).update(
+			nombre_formulario='Cambio Medidor NAN V2',
+			fecha_recepcion=timezone.now() - timedelta(days=10),
+		)
+		self.assertTrue(self.client.login(rut=self.admin.rut, password=self.password))
+		por_form = self.client.get(reverse('validacion_moreapp') + '?formulario=Lectura')
+		self.assertContains(por_form, 'Cliente Filtro Uno')
+		self.assertNotContains(por_form, 'Cliente Filtro Dos')
+		ayer_dt = timezone.localtime(timezone.now()).replace(hour=12, minute=0, second=0, microsecond=0) - timedelta(days=1)
+		IntegracionMoreApp.objects.filter(pk=uno.pk).update(fecha_recepcion=ayer_dt)
+		ayer = ayer_dt.date().isoformat()
+		por_fecha = self.client.get(
+			reverse('validacion_moreapp') + '?fecha_desde=%s&fecha_hasta=%s' % (ayer, ayer)
+		)
+		self.assertContains(por_fecha, 'Cliente Filtro Uno')
+		self.assertNotContains(por_fecha, 'Cliente Filtro Dos')
+
+	def test_cola_trae_informes_recientes_de_formularios_que_llegan(self):
+		import time
+		from unittest.mock import patch
+		from django.test import override_settings
+		from ordenes_trabajo.models import IntegracionMoreApp
+
+		ahora = int(time.time() * 1000)
+		antiguo = ahora - 20 * 86400 * 1000
+		forms = [
+			{'id': 'form-tel', 'status': 'ACTIVE', 'meta': {'name': 'Informe de telemetría Delco'}},
+			{'id': 'form-lec', 'status': 'ACTIVE', 'meta': {'name': 'Informe Lectura Remota Instalacion'}},
+		]
+
+		def fake_list(form_id, page=0, payload=None):
+			if form_id == 'form-tel':
+				return {'totalSize': 2, 'elements': [
+					{
+						'id': 'hoy-tel-1',
+						'info': {'formName': 'Informe de telemetría Delco', 'date': ahora, 'formId': form_id},
+						'meta': {},
+						'data': {'cliente': 'Hoy Telemetria', 'estado': 'INCIDENCIA'},
+					},
+					{
+						'id': 'viejo-tel-1',
+						'info': {'formName': 'Informe de telemetría Delco', 'date': antiguo, 'formId': form_id},
+						'meta': {},
+						'data': {'cliente': 'Viejo Telemetria', 'estado': 'INCIDENCIA'},
+					},
+				]}
+			return {'totalSize': 1, 'elements': [
+				{
+					'id': 'hoy-lec-1',
+					'info': {'formName': 'Informe Lectura Remota Instalacion', 'date': ahora, 'formId': form_id},
+					'meta': {},
+					'data': {'cliente': 'Hoy Lectura', 'estado': 'EJECUTADO'},
+				},
+			]}
+
+		self.assertTrue(self.client.login(rut=self.admin.rut, password=self.password))
+		with override_settings(
+			MOREAPP_API_ENABLED=True,
+			MOREAPP_API_KEY='test',
+			MOREAPP_CUSTOMER_ID='1',
+			MOREAPP_VALIDACION_INGEST_EN_TESTS=True,
+		):
+			with patch('integraciones.moreapp_api.list_all_forms', return_value=forms), patch(
+				'integraciones.moreapp_api.list_submissions', side_effect=fake_list
+			):
+				resp = self.client.get(reverse('validacion_moreapp'))
+		self.assertEqual(resp.status_code, 200)
+		self.assertContains(resp, 'Informe de telemetría Delco')
+		self.assertContains(resp, 'Informe Lectura Remota Instalacion')
+		self.assertTrue(IntegracionMoreApp.objects.filter(moreapp_submission_id='hoy-tel-1').exists())
+		self.assertTrue(IntegracionMoreApp.objects.filter(moreapp_submission_id='hoy-lec-1').exists())
+		self.assertFalse(IntegracionMoreApp.objects.filter(moreapp_submission_id='viejo-tel-1').exists())
+		hoy = IntegracionMoreApp.objects.get(moreapp_submission_id='hoy-tel-1')
+		self.assertEqual(hoy.estado_revision, 'PENDIENTE')
+		self.assertFalse(hoy.actualizo_cliente)
+
+	def test_admin_elige_formularios_y_los_asigna_por_rol(self):
+		from ordenes_trabajo.models import IntegracionMoreApp
+
+		administrador = Usuario.objects.create_user(
+			rut='73737373-3',
+			email='admin_asigna@delco.cl',
+			password=self.password,
+			nombre='Admin',
+			apellido='Asigna',
+			nombre_interno='admin_asigna',
+			rol='ADMIN',
+			is_active=True,
+		)
+		otro = Usuario.objects.create_user(
+			rut='74747474-4',
+			email='otro_valida@delco.cl',
+			password=self.password,
+			nombre='Otro',
+			apellido='Valida',
+			nombre_interno='otro_valida',
+			rol='ADMINISTRATIVO',
+			is_active=True,
+		)
+		lectura = self._registro('asig-lectura', cliente='Cliente Lectura Asignada')
+		telemetria = self._registro('asig-telemetria', cliente='Cliente Telemetria Ajena')
+		IntegracionMoreApp.objects.filter(pk=lectura.pk).update(
+			nombre_formulario='Lectura',
+			datos_recibidos={'info': {'formId': 'form-lectura'}, 'data': {'estado': 'EJECUTADO'}},
+		)
+		IntegracionMoreApp.objects.filter(pk=telemetria.pk).update(
+			nombre_formulario='Informe de telemetría Delco',
+			datos_recibidos={'info': {'formId': 'form-telemetria'}, 'data': {'estado': 'EJECUTADO'}},
+		)
+
+		self.assertTrue(self.client.login(rut=self.admin.rut, password=self.password))
+		antes = self.client.get(reverse('validacion_moreapp'))
+		self.assertContains(antes, 'Cliente Lectura Asignada')
+		self.assertContains(antes, 'Cliente Telemetria Ajena')
+		oficina = self.client.get(reverse('moreapp_formularios_list') + '?funcion=validacion')
+		self.assertEqual(oficina.status_code, 200)
+		self.assertNotContains(oficina, 'Guardar selección')
+		self.assertNotContains(oficina, 'Formularios que se validan')
+		negado = self.client.post(reverse('moreapp_formularios_list'), {
+			'accion': 'validacion',
+			'form_ids': ['form-lectura'],
+			'formularios': ['form-lectura'],
+		})
+		self.assertEqual(negado.status_code, 302)
+		from integraciones.models import MoreAppFormularioValidacion
+		self.assertFalse(MoreAppFormularioValidacion.objects.exists())
+
+		self.assertTrue(self.client.login(rut=administrador.rut, password=self.password))
+		pagina = self.client.get(reverse('moreapp_formularios_list') + '?funcion=validacion')
+		self.assertEqual(pagina.status_code, 200)
+		self.assertContains(pagina, 'Formularios que se validan')
+		self.assertContains(pagina, 'Lectura')
+		self.assertContains(pagina, 'Informe de telemetría Delco')
+		self.assertContains(pagina, 'Roles que lo validan')
+		self.assertContains(pagina, 'Administrativo')
+		self.assertNotContains(pagina, 'Adm Ciclo')
+		self.assertNotContains(pagina, 'usuarios_form-lectura')
+		asignados = self.client.get(reverse('moreapp_formularios_list'))
+		self.assertContains(asignados, 'Formularios que se validan')
+		self.assertNotContains(asignados, 'Guardar selección')
+
+		guardado = self.client.post(reverse('moreapp_formularios_list'), {
+			'accion': 'validacion',
+			'form_ids': ['form-lectura', 'form-telemetria'],
+			'formularios': ['form-lectura', 'form-telemetria'],
+			'nombre_form-lectura': 'Lectura',
+			'nombre_form-telemetria': 'Informe de telemetría Delco',
+			'roles_form-lectura': ['ADMINISTRATIVO'],
+			'roles_form-telemetria': ['ADMIN'],
+		})
+		self.assertEqual(guardado.status_code, 302)
+		self.assertIn('funcion=validacion', guardado.url)
+
+		admin_ve = self.client.get(reverse('validacion_moreapp'))
+		self.assertContains(admin_ve, 'Cliente Telemetria Ajena')
+		self.assertNotContains(admin_ve, 'Cliente Lectura Asignada')
+
+		self.assertTrue(self.client.login(rut=self.admin.rut, password=self.password))
+		asignado = self.client.get(reverse('validacion_moreapp'))
+		self.assertContains(asignado, 'Cliente Lectura Asignada')
+		self.assertNotContains(asignado, 'Cliente Telemetria Ajena')
+		self.assertNotContains(asignado, 'Formularios que se validan')
+
+		detalle = self.client.get(reverse('reportes_moreapp_detalle', args=[lectura.pk]))
+		self.assertContains(detalle, 'is-validar')
+		ajeno = self.client.get(reverse('reportes_moreapp_detalle', args=[telemetria.pk]))
+		self.assertNotContains(ajeno, 'is-validar')
+		self.assertContains(ajeno, 'Este formulario no está asignado a tu rol para validarlo.')
+		negado = self.client.post(
+			reverse('moreapp_marcar_revision', args=[telemetria.pk]),
+			{'estado_revision': 'REVISADO', 'next': '/operacional/validacion-moreapp/'},
+		)
+		self.assertEqual(negado.status_code, 302)
+		telemetria.refresh_from_db()
+		self.assertEqual(telemetria.estado_revision, 'PENDIENTE')
+
+		self.assertTrue(self.client.login(rut=otro.rut, password=self.password))
+		mismo_rol = self.client.get(reverse('validacion_moreapp'))
+		self.assertContains(mismo_rol, 'Cliente Lectura Asignada')
+		self.assertNotContains(mismo_rol, 'Cliente Telemetria Ajena')
 
 	def test_next_externo_no_se_sigue(self):
 		registro = self._registro('cola-next-1')

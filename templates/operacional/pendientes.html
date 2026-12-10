@@ -95,18 +95,10 @@
       </div>
       <div class="delco-filtro-activos js-filtro-activos">
         {% if cola_filtro %}
-        <a class="delco-filtro-chip" data-delco-partial="1" href="?{% url_sin 'cola' %}">
-          <span class="delco-filtro-chip-tipo">Cola</span>
-          <span>{% if cola_filtro == 'en_campo' %}En campo{% elif cola_filtro == 'pendientes' %}Sin asignar{% elif cola_filtro == 'vencidas' %}Vencidas{% elif cola_filtro == 'errores' %}Con error{% else %}{{ cola_filtro }}{% endif %}</span>
-          <i class="bi bi-x-lg" aria-hidden="true"></i>
-        </a>
+        {% filtro_chip "Cola" "cola" parcial %}{% if cola_filtro == 'en_campo' %}En campo{% elif cola_filtro == 'pendientes' %}Sin asignar{% elif cola_filtro == 'vencidas' %}Vencidas{% elif cola_filtro == 'errores' %}Con error{% else %}{{ cola_filtro }}{% endif %}{% endfiltro_chip %}
         {% endif %}
         {% if buscar %}
-        <a class="delco-filtro-chip" data-delco-partial="1" href="?{% url_sin 'buscar' %}">
-          <span class="delco-filtro-chip-tipo">Buscar</span>
-          <span>{{ buscar }}</span>
-          <i class="bi bi-x-lg" aria-hidden="true"></i>
-        </a>
+        {% filtro_chip "Buscar" "buscar" parcial %}{{ buscar }}{% endfiltro_chip %}
         {% endif %}
         {% if cola_filtro or buscar %}
         <a class="delco-filtro-limpiar" data-delco-partial="1" href="?{% url_sin 'cola' 'buscar' %}">Quitar filtros</a>

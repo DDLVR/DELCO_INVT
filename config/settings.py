@@ -233,8 +233,8 @@ MOREAPP_AUTO_SYNC_ENABLED = os.getenv('MOREAPP_AUTO_SYNC_ENABLED', 'false').stri
 MOREAPP_AUTO_SYNC_INTERVAL_SECONDS = int(os.getenv('MOREAPP_AUTO_SYNC_INTERVAL_SECONDS', '300'))
 # Consulta automática del estado COMPLETED de tareas asignadas (MoreApp REST).
 MOREAPP_TAREAS_AUTO_SYNC_SECONDS = int(os.getenv('MOREAPP_TAREAS_AUTO_SYNC_SECONDS', '20'))
-# Tope blando opcional del sync AJAX (segundos). No afecta la carga del HTML.
-MOREAPP_TAREAS_SYNC_BUDGET_SECONDS = float(os.getenv('MOREAPP_TAREAS_SYNC_BUDGET_SECONDS', '50') or 50)
+# Tope blando del sync AJAX (segundos). Bajo el límite del proxy para evitar Internal Error.
+MOREAPP_TAREAS_SYNC_BUDGET_SECONDS = float(os.getenv('MOREAPP_TAREAS_SYNC_BUDGET_SECONDS', '20') or 20)
 MOREAPP_AUTO_REFRESH_SECONDS = int(os.getenv('MOREAPP_AUTO_REFRESH_SECONDS', '300'))
 # Oculto hasta nuevo aviso: Tareas MoreApp es el flujo operativo. true para reactivar menú/dashboard.
 ORDENES_TRABAJO_HABILITADAS = os.getenv('ORDENES_TRABAJO_HABILITADAS', 'false').strip().lower() == 'true'

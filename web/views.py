@@ -613,15 +613,24 @@ def dashboard_view(request):
             from ordenes_trabajo.models import IntegracionMoreApp
             from web.moreapp_avisos import _conteos_globales_aviso
 
-            aviso_conteos = _conteos_globales_aviso()
+            aviso_conteos = _conteos_globales_aviso(request.user)
             context['moreapp_pendientes'] = int(aviso_conteos.get('pendientes') or 0)
             context['moreapp_con_advertencia'] = int(aviso_conteos.get('advertencias') or 0)
             # Envejecimiento: registros con revisión pendiente > 7 días (Punto 11)
+            from web.validacion_informes import excluir_historicos_tardios
+
             umbral_7d = ahora - timedelta(days=7)
-            context['moreapp_envejecidos'] = IntegracionMoreApp.objects.filter(
-                estado_revision__in=('PENDIENTE', 'CON_ADVERTENCIA'),
-                eliminado=False,
-                fecha_recepcion__lt=umbral_7d,
+            from web.validacion_asignacion import filtrar_informes_por_validacion
+
+            context['moreapp_envejecidos'] = excluir_historicos_tardios(
+                filtrar_informes_por_validacion(
+                    IntegracionMoreApp.objects.filter(
+                        estado_revision__in=('PENDIENTE', 'CON_ADVERTENCIA'),
+                        eliminado=False,
+                        fecha_recepcion__lt=umbral_7d,
+                    ),
+                    request.user,
+                )
             ).count()
             context['kpis_tareas_moreapp'] = build_kpis_tareas_moreapp()
         except Exception:
@@ -696,29 +705,48 @@ def dashboard_view(request):
 
 # ========== VISTAS OPERATIVAS (Puntos 2, 8, 9, 11) ==========
 
-def _contadores_pendientes_moreapp():
+def _contadores_pendientes_moreapp(usuario=None):
     """Contadores de la cola operativa MoreApp en una sola consulta."""
     from datetime import timedelta
     from django.db.models import Count, Q
     from django.utils import timezone
     from ordenes_trabajo.models import IntegracionMoreApp
+    from web.validacion_informes import resumen_cola_operativa
+    from web.validacion_asignacion import filtrar_informes_por_validacion
 
     umbral_7d = timezone.now() - timedelta(days=7)
-    abiertos = ('PENDIENTE', 'CON_ADVERTENCIA')
-    return IntegracionMoreApp.objects.filter(eliminado=False).aggregate(
-        PENDIENTE=Count('id', filter=Q(estado_revision='PENDIENTE')),
-        CON_ADVERTENCIA=Count('id', filter=Q(estado_revision='CON_ADVERTENCIA')),
+    abiertos_estados = ('PENDIENTE', 'CON_ADVERTENCIA')
+    base = IntegracionMoreApp.objects.filter(eliminado=False).aggregate(
         REVISADO=Count('id', filter=Q(estado_revision='REVISADO')),
         DESCARTADO=Count('id', filter=Q(estado_revision='DESCARTADO')),
         CRITICA=Count('id', filter=Q(
             descripcion_alerta__icontains='ALERTA_CRITICA',
-            estado_revision__in=abiertos,
-        )),
-        envejecidos=Count('id', filter=Q(
-            estado_revision__in=abiertos,
-            fecha_recepcion__lt=umbral_7d,
+            estado_revision__in=abiertos_estados,
         )),
     )
+    if usuario is not None:
+        base['REVISADO'] = filtrar_informes_por_validacion(
+            IntegracionMoreApp.objects.filter(eliminado=False, estado_revision='REVISADO'),
+            usuario,
+        ).count()
+    abiertos = IntegracionMoreApp.objects.filter(
+        eliminado=False,
+        estado_revision__in=abiertos_estados,
+    )
+    if usuario is not None:
+        abiertos = filtrar_informes_por_validacion(abiertos, usuario)
+    resumen = resumen_cola_operativa(abiertos)
+    base.update({
+        'PENDIENTE': resumen['PENDIENTE'],
+        'CON_ADVERTENCIA': resumen['CON_ADVERTENCIA'],
+        'envejecidos': resumen['envejecidos'],
+        'historicos': resumen['historicos'],
+        'llegaron_hoy': resumen['llegaron_hoy'],
+        'por_validar': resumen['por_validar'],
+        'historicos_ids': resumen['historicos_ids'],
+        'umbral_7d': umbral_7d,
+    })
+    return base
 
 
 def _destino_moreapp_interno(valor, default):
@@ -756,6 +784,12 @@ def validacion_moreapp_view(request):
     from web.moreapp_avisos import marcar_aviso_moreapp_visto
 
     marcar_aviso_moreapp_visto(request)
+    try:
+        from integraciones.moreapp_api_ingest import solicitar_formularios_recientes_si_corresponde
+
+        solicitar_formularios_recientes_si_corresponde()
+    except Exception:
+        pass
     from web.moreapp_avisos import (
         invalidar_caches_aviso_moreapp,
         reclasificar_informes_si_corresponde,
@@ -764,26 +798,57 @@ def validacion_moreapp_view(request):
     if reclasificar_informes_si_corresponde():
         invalidar_caches_aviso_moreapp()
 
-    textos = leer_textos_get(request, ("cola", "q"), ("cola",))
+    from web.validacion_informes import (
+        aplicar_filtros_llegada,
+        es_historico_tardio,
+        fecha_envio_moreapp,
+        filtrar_solo_historicos_tardios,
+        ordenar_por_llegada,
+    )
+
+    textos = leer_textos_get(
+        request,
+        ("cola", "q", "formulario", "tecnico", "cliente", "fecha_desde", "fecha_hasta", "periodo", "orden", "revisado"),
+        ("cola", "orden", "periodo"),
+    )
     cola = textos["cola"]
-    if cola not in ('pendientes', 'advertencia', 'envejecidos', 'validados'):
+    if cola not in ('pendientes', 'advertencia', 'envejecidos', 'validados', 'historicos', 'todos'):
         cola = ''
     buscar = textos["q"]
+    formulario = textos["formulario"]
+    tecnico = textos["tecnico"]
+    cliente = textos["cliente"]
+    revisado = textos["revisado"]
+    fecha_desde = textos["fecha_desde"]
+    fecha_hasta = textos["fecha_hasta"]
+    periodo = textos["periodo"] if textos["periodo"] in ("1", "7", "30") else ""
+    orden = textos["orden"] if textos["orden"] in ("recientes", "antiguos") else "recientes"
     umbral_7d = timezone.now() - timedelta(days=7)
     abiertos = IntegracionMoreApp.objects.filter(
         eliminado=False,
         estado_revision__in=('PENDIENTE', 'CON_ADVERTENCIA'),
     )
-    contadores = _contadores_pendientes_moreapp()
-    contadores['por_validar'] = contadores['PENDIENTE'] + contadores['CON_ADVERTENCIA']
+    from web.validacion_asignacion import filtrar_informes_por_validacion
+
+    contadores = _contadores_pendientes_moreapp(request.user)
+    historicos_ids = contadores.get('historicos_ids') or []
+    abiertos = filtrar_informes_por_validacion(abiertos, request.user)
 
     if cola == 'validados':
         qs = IntegracionMoreApp.objects.filter(
             eliminado=False,
             estado_revision='REVISADO',
-        ).order_by('-fecha_revision', '-id')
+        )
+        qs = filtrar_informes_por_validacion(qs, request.user)
+        qs = ordenar_por_llegada(qs, orden, validados=True)
     else:
-        qs = abiertos.order_by('fecha_recepcion', 'id')
+        qs = abiertos
+        if cola == 'historicos':
+            qs = filtrar_solo_historicos_tardios(qs)
+        elif cola != 'todos':
+            if historicos_ids:
+                qs = qs.exclude(pk__in=historicos_ids)
+        qs = ordenar_por_llegada(qs, orden)
         if cola == 'pendientes':
             qs = qs.filter(estado_revision='PENDIENTE')
         elif cola == 'advertencia':
@@ -794,6 +859,7 @@ def validacion_moreapp_view(request):
                 fecha_recepcion__lt=umbral_7d,
             )
     if buscar:
+        ids_tecnico = _ids_por_tecnico_visible(qs, [buscar])
         qs = qs.filter(
             Q(nombre_formulario__icontains=buscar)
             | Q(moreapp_submission_id__icontains=buscar)
@@ -801,7 +867,112 @@ def validacion_moreapp_view(request):
             | Q(datos_procesados__cliente_codigo__icontains=buscar)
             | Q(descripcion_alerta__icontains=buscar)
             | Q(revisado_nombre__icontains=buscar)
+            | Q(datos_procesados__tecnico_responsable__icontains=buscar)
+            | Q(pk__in=ids_tecnico)
         )
+    if formulario:
+        if IntegracionMoreApp.objects.filter(eliminado=False, nombre_formulario__iexact=formulario).exists():
+            qs = qs.filter(
+                Q(nombre_formulario__iexact=formulario)
+                | Q(nombre_formulario__istartswith=formulario + " -")
+                | Q(nombre_formulario__istartswith=formulario + " ")
+            )
+        else:
+            qs = qs.filter(nombre_formulario__icontains=formulario)
+    if tecnico:
+        from usuarios.models import Usuario
+
+        consulta_tecnico = (
+            Q(datos_procesados__tecnico_responsable__icontains=tecnico)
+            | Q(datos_procesados__tecnico_certelec__icontains=tecnico)
+        )
+        textos_tecnico = [tecnico]
+        personas = Usuario.objects.filter(is_active=True).filter(
+            Q(nombre_interno__icontains=tecnico)
+            | Q(nombre__icontains=tecnico)
+            | Q(apellido__icontains=tecnico)
+        )[:20]
+        for persona in personas:
+            completo = " ".join(filter(None, [persona.nombre, persona.apellido])).strip()
+            for texto in (persona.nombre_interno, completo):
+                if texto:
+                    textos_tecnico.append(texto)
+                    consulta_tecnico |= Q(datos_procesados__tecnico_responsable__icontains=texto)
+        ids_tecnico = _ids_por_tecnico_visible(qs, textos_tecnico)
+        qs = qs.filter(consulta_tecnico | Q(pk__in=ids_tecnico))
+    if cliente:
+        from clientes.models import Cliente
+
+        consulta_cliente = (
+            Q(datos_procesados__cliente_nombre__icontains=cliente)
+            | Q(datos_procesados__cliente_codigo__icontains=cliente)
+            | Q(datos_procesados__cliente_comuna__icontains=cliente)
+        )
+        coincidencias = Cliente.objects.filter(
+            Q(numero_cliente__icontains=cliente)
+            | Q(customer_name__icontains=cliente)
+            | Q(comuna__icontains=cliente)
+        ).values_list("numero_cliente", "customer_name")[:40]
+        for numero, nombre in coincidencias:
+            if numero:
+                consulta_cliente |= Q(datos_procesados__cliente_codigo=str(numero))
+            if nombre:
+                consulta_cliente |= Q(datos_procesados__cliente_nombre__iexact=nombre)
+        qs = qs.filter(consulta_cliente)
+    if revisado:
+        qs = qs.filter(revisado_nombre__icontains=revisado)
+    qs = aplicar_filtros_llegada(
+        qs,
+        fecha_desde=fecha_desde,
+        fecha_hasta=fecha_hasta,
+        periodo=periodo,
+    )
+    if cola == 'validados':
+        qs = ordenar_por_llegada(qs, orden, validados=True)
+    else:
+        qs = ordenar_por_llegada(qs, orden)
+
+    base_formularios = IntegracionMoreApp.objects.filter(eliminado=False).exclude(nombre_formulario="")
+    if cola == "validados":
+        base_formularios = base_formularios.filter(estado_revision="REVISADO")
+    else:
+        base_formularios = base_formularios.filter(estado_revision__in=("PENDIENTE", "CON_ADVERTENCIA"))
+    base_formularios = filtrar_informes_por_validacion(base_formularios, request.user)
+    formularios_filtro = list(
+        base_formularios.values_list("nombre_formulario", flat=True)
+        .distinct()
+        .order_by("nombre_formulario")
+    )
+    tecnicos_filtro = []
+    vistos_tecnicos = set()
+
+    def _agregar_tecnico(texto):
+        clave = str(texto or "").strip()
+        if not clave:
+            return
+        marca = clave.casefold()
+        if marca in vistos_tecnicos:
+            return
+        vistos_tecnicos.add(marca)
+        tecnicos_filtro.append(clave)
+
+    from usuarios.models import Usuario
+
+    for interno, nombre, apellido in Usuario.objects.filter(
+        rol="TECNICO", is_active=True
+    ).order_by("nombre_interno").values_list("nombre_interno", "nombre", "apellido"):
+        _agregar_tecnico(interno)
+        _agregar_tecnico(" ".join(part for part in (nombre, apellido) if part).strip())
+    for campo in ("datos_procesados__tecnico_responsable", "datos_procesados__tecnico_certelec"):
+        for nombre in base_formularios.values_list(campo, flat=True).distinct().iterator():
+            if isinstance(nombre, str):
+                _agregar_tecnico(nombre)
+    for reg in base_formularios.only("datos_procesados", "datos_recibidos").iterator(chunk_size=200):
+        datos = reg.datos_procesados if isinstance(reg.datos_procesados, dict) else {}
+        if str(datos.get("tecnico_responsable") or "").strip():
+            continue
+        _agregar_tecnico(_tecnico_visible_moreapp(reg))
+    tecnicos_filtro.sort(key=lambda item: item.casefold())
 
     page_obj, per_page = paginar_consulta(request, qs)
     registros = list(page_obj.object_list)
@@ -811,11 +982,14 @@ def validacion_moreapp_view(request):
         reg.cliente_visible = datos.get('cliente_nombre') or datos.get('cliente_codigo') or ''
         reg.cliente_codigo_visible = datos.get('cliente_codigo') or ''
         reg.fecha_visible = _fecha_desde_json_moreapp(reg)
+        reg.fecha_envio = fecha_envio_moreapp(reg)
         reg.tecnico_visible = _tecnico_visible_moreapp(reg)
+        reg.historico_tardio = es_historico_tardio(reg)
         reg.envejecido = bool(
             reg.estado_revision in ('PENDIENTE', 'CON_ADVERTENCIA')
             and reg.fecha_recepcion
             and reg.fecha_recepcion < umbral_7d
+            and not reg.historico_tardio
         )
         if bloqueos:
             primero = bloqueos[0]
@@ -828,16 +1002,118 @@ def validacion_moreapp_view(request):
             reg.alerta_preview = (reg.descripcion_alerta or '')[:180]
 
     query_params = consulta_sin_pagina(request.GET)
+    hay_filtros = bool(
+        cola or buscar or formulario or tecnico or cliente or revisado
+        or fecha_desde or fecha_hasta or periodo or (orden and orden != "recientes")
+    )
+    from web.services.listado import pastilla_filtro, quitar_de_consulta
+
+    etiquetas_cola = {
+        "pendientes": "Sin advertencia",
+        "advertencia": "Con advertencia",
+        "envejecidos": "Más de 7 días",
+        "historicos": "Históricos antiguos",
+        "todos": "Todos por validar",
+        "validados": "Validados",
+    }
+    etiquetas_periodo = {"1": "Hoy", "7": "Últimos 7 días", "30": "Últimos 30 días"}
+    filtros_activos = []
+    for pastilla in (
+        pastilla_filtro(request.GET, ("cola",), "Cola", etiquetas_cola.get(cola, cola) if cola else ""),
+        pastilla_filtro(request.GET, ("formulario",), "Formulario", formulario),
+        pastilla_filtro(request.GET, ("tecnico",), "Técnico", tecnico),
+        pastilla_filtro(request.GET, ("cliente",), "Cliente", cliente),
+        pastilla_filtro(request.GET, ("revisado",), "Validó", revisado),
+        pastilla_filtro(
+            request.GET,
+            ("fecha_desde", "fecha_hasta"),
+            "Llegada",
+            "%s → %s" % (
+                fecha_legible(fecha_desde) if fecha_desde else "…",
+                fecha_legible(fecha_hasta) if fecha_hasta else "…",
+            ) if (fecha_desde or fecha_hasta) else "",
+        ),
+        pastilla_filtro(request.GET, ("periodo",), "Periodo", etiquetas_periodo.get(periodo, periodo) if periodo else ""),
+        pastilla_filtro(
+            request.GET,
+            ("orden",),
+            "Orden",
+            "Más antiguos primero" if orden == "antiguos" else "Más recientes primero",
+        ) if orden and orden != "recientes" else None,
+        pastilla_filtro(request.GET, ("q",), "Buscar", buscar),
+    ):
+        if pastilla:
+            filtros_activos.append(pastilla)
+    query_sin_filtros = quitar_de_consulta(
+        request.GET,
+        "cola", "q", "formulario", "tecnico", "cliente", "revisado",
+        "fecha_desde", "fecha_hasta", "periodo", "orden",
+    )
+    descarga_desde = fecha_desde
+    descarga_hasta = fecha_hasta
+    if cola == 'validados':
+        descarga_estado = 'validados'
+    elif cola in ('pendientes', 'advertencia', 'envejecidos', 'historicos', 'todos'):
+        descarga_estado = 'pendientes'
+    else:
+        descarga_estado = 'validados'
     return render(request, 'operacional/validacion_moreapp.html', {
         'registros': registros,
         'page_obj': page_obj,
         'query_string': query_params.urlencode(),
         'cola': cola,
         'buscar': buscar,
+        'formulario': formulario,
+        'tecnico': tecnico,
+        'cliente': cliente,
+        'revisado': revisado,
+        'fecha_desde': fecha_desde,
+        'fecha_hasta': fecha_hasta,
+        'fecha_desde_legible': fecha_legible(fecha_desde) if fecha_desde else "",
+        'fecha_hasta_legible': fecha_legible(fecha_hasta) if fecha_hasta else "",
+        'periodo': periodo,
+        'orden': orden,
+        'hay_filtros': hay_filtros,
+        'formularios_filtro': formularios_filtro,
+        'tecnicos_filtro': tecnicos_filtro,
+        'filtros_activos': filtros_activos,
+        'query_sin_filtros': query_sin_filtros,
         'per_page': per_page,
         'contadores': contadores,
         'puede_validar': True,
+        'descarga_estado': descarga_estado,
+        'descarga_desde': descarga_desde,
+        'descarga_hasta': descarga_hasta,
     })
+
+
+@login_required
+@role_required(['ADMIN', 'ADMINISTRATIVO'])
+def validacion_moreapp_descargar_view(request):
+    """Descarga informes validados o pendientes, con rango de fechas."""
+    from web.services.export_filenames import nombre_exportacion_con_fecha
+    from web.validacion_informes import excel_informes_validacion, queryset_descarga_informes
+
+    estado = (request.GET.get('estado') or 'validados').strip().lower()
+    desde = (request.GET.get('desde') or '').strip()
+    hasta = (request.GET.get('hasta') or '').strip()
+    qs, estado = queryset_descarga_informes(estado, desde, hasta)
+    from web.validacion_asignacion import filtrar_informes_por_validacion
+
+    qs = filtrar_informes_por_validacion(qs, request.user)
+    wb = excel_informes_validacion(qs.iterator(chunk_size=200))
+    nombres = {
+        'validados': 'informes_validados.xlsx',
+        'pendientes': 'informes_por_validar.xlsx',
+        'todos': 'informes_validacion.xlsx',
+    }
+    response = HttpResponse(
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    )
+    filename = nombre_exportacion_con_fecha(nombres.get(estado, 'informes_validacion.xlsx'))
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+    wb.save(response)
+    return response
 
 
 @role_required(['ADMIN', 'ADMINISTRATIVO'])
@@ -932,6 +1208,13 @@ def moreapp_marcar_revision_view(request, pk):
         return redirect('reportes_moreapp_detalle', pk=pk)
 
     registro = get_object_or_404(IntegracionMoreApp, pk=pk, eliminado=False)
+    from web.validacion_asignacion import usuario_puede_validar_informe
+
+    if not usuario_puede_validar_informe(request.user, registro):
+        if es_ajax:
+            return JsonResponse({'success': False, 'error': 'Este formulario no está asignado a tu rol'}, status=403)
+        messages.error(request, 'Este formulario no está asignado a tu rol para validarlo.')
+        return redirect('reportes_moreapp_detalle', pk=pk)
     if nuevo_estado in ('REVISADO', 'DESCARTADO') and not informe_moreapp_completo(registro):
         if es_ajax:
             return JsonResponse({'success': False, 'error': 'El informe todavía no está completo'}, status=400)
@@ -985,7 +1268,7 @@ def moreapp_marcar_revision_view(request, pk):
         'estado_revision': nuevo_estado,
         'estado_anterior': estado_anterior,
         'estado_revision_display': dict(IntegracionMoreApp.ESTADO_REVISION_CHOICES).get(nuevo_estado, nuevo_estado),
-        'contadores': _contadores_pendientes_moreapp(),
+        'contadores': _contadores_pendientes_moreapp(request.user),
     })
 
 
@@ -5682,18 +5965,23 @@ def _fecha_desde_json_moreapp(registro):
 
 
 def _tecnico_visible_moreapp(registro):
-    """Devuelve el texto visible de técnico en listados MoreApp."""
-    datos_procesados = registro.datos_procesados if isinstance(registro.datos_procesados, dict) else {}
+    """Devuelve el técnico responsable visible en listados MoreApp."""
+    from integraciones.reader import tecnico_responsable_visible
 
-    tecnico_responsable = str(datos_procesados.get('tecnico_responsable', '')).strip()
-    if tecnico_responsable:
-        return tecnico_responsable
+    return tecnico_responsable_visible(registro)
 
-    tecnico_certelec = str(datos_procesados.get('tecnico_certelec', '')).strip()
-    if tecnico_certelec:
-        return 'Certelec'
 
-    return ''
+def _ids_por_tecnico_visible(qs, textos):
+    """IDs cuyo técnico responsable visible contiene alguno de los textos."""
+    needles = [str(texto or '').strip().casefold() for texto in textos if str(texto or '').strip()]
+    if not needles:
+        return []
+    ids = []
+    for reg in qs.only('id', 'datos_procesados', 'datos_recibidos').iterator(chunk_size=200):
+        nombre = _tecnico_visible_moreapp(reg).casefold()
+        if nombre and any(needle in nombre for needle in needles):
+            ids.append(reg.pk)
+    return ids
 
 
 def _calcular_adv_breakdown(model_class):
@@ -6302,8 +6590,9 @@ def reportes_moreapp_list(request):
 
     try:
         from integraciones.moreapp_api_ingest import ingest_asignados_si_corresponde
+        from web.perf_cache import en_segundo_plano
 
-        ingest_asignados_si_corresponde(aplicar_operativo=False)
+        en_segundo_plano(lambda: ingest_asignados_si_corresponde(aplicar_operativo=False))
     except Exception:
         pass
 
@@ -6601,9 +6890,32 @@ def reportes_moreapp_detalle(request, pk):
                     getattr(registro, 'pk', None),
                 )
 
-    from integraciones.moreapp_respuestas import contar_archivos, respuestas_desde_registro
+    from integraciones.moreapp_respuestas import (
+        contar_archivos,
+        preparar_informe_amigable,
+        respuestas_desde_registro,
+    )
 
+    from web.validacion_asignacion import usuario_puede_validar_informe
+
+    nombre_tecnico = _tecnico_visible_moreapp(registro)
+    from integraciones.reader import nombre_tecnico_asistente_payload
+    nombre_asistente = str((datos_procesados or {}).get('tecnico_asistente') or '').strip()
+    if not nombre_asistente:
+        nombre_asistente = nombre_tecnico_asistente_payload(getattr(registro, 'datos_recibidos', None))
+    if nombre_tecnico or nombre_asistente:
+        datos_procesados = dict(datos_procesados)
+        if nombre_tecnico:
+            datos_procesados['tecnico_responsable'] = nombre_tecnico
+        if nombre_asistente:
+            datos_procesados['tecnico_asistente'] = nombre_asistente
+        registro.datos_procesados = datos_procesados
     respuestas_formulario = respuestas_desde_registro(registro) or []
+    informe_vista = preparar_informe_amigable(
+        respuestas_formulario,
+        datos_procesados,
+        moreapp_fotos,
+    )
     return render(request, 'reportes/integracion_detalle.html', {
         'registro': registro,
         'registro_delete_url': registro_delete_url,
@@ -6612,6 +6924,7 @@ def reportes_moreapp_detalle(request, pk):
         'bloqueos_operativos': bloqueos_operativos,
         'movimientos_operativos': movimientos_operativos,
         'mostrar_panel_operativo': request.user.rol in ('ADMIN', 'ADMINISTRATIVO'),
+        'puede_validar_informe': usuario_puede_validar_informe(request.user, registro),
         'informe_completo': informe_moreapp_completo(registro),
         'es_alerta_critica': (
             'ALERTA_CRITICA' in str(registro.descripcion_alerta or '').upper()
@@ -6620,7 +6933,11 @@ def reportes_moreapp_detalle(request, pk):
         'moreapp_geo': moreapp_geo,
         'moreapp_fotos': moreapp_fotos,
         'moreapp_fotos_disponibles': sum(1 for f in moreapp_fotos if f.get('disponible')),
-        'respuestas_formulario': respuestas_formulario,
+        'respuestas_formulario': informe_vista.get('respuestas') or [],
+        'informe_resumen': informe_vista.get('resumen') or [],
+        'informe_fotos': informe_vista.get('fotos') or [],
+        'informe_geo_campos': informe_vista.get('geo_campos') or [],
+        'informe_fecha_trabajo': informe_vista.get('fecha_trabajo') or '',
         'fotos_respuestas_count': contar_archivos(respuestas_formulario),
         'volver_url': _destino_moreapp_interno(
             request.GET.get('next'),

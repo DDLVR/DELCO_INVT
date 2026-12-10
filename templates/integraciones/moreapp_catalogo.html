@@ -148,12 +148,12 @@
         </div>
       </div>
       <div class="delco-filtro-activos js-filtro-activos">
-        {% if query %}<a class="delco-filtro-chip" href="?{% url_sin 'query' %}"><span class="delco-filtro-chip-tipo">Buscar</span><span>{{ query }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-        {% if estado %}<a class="delco-filtro-chip" href="?{% url_sin 'estado' %}"><span class="delco-filtro-chip-tipo">Estado</span><span>{{ estado }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-        {% if asignacion %}<a class="delco-filtro-chip" href="?{% url_sin 'asignacion' %}"><span class="delco-filtro-chip-tipo">Asignación</span><span>{{ asignacion }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-        {% if fecha_desde or fecha_hasta %}<a class="delco-filtro-chip" href="?{% url_sin 'fecha_desde' 'fecha_hasta' %}"><span class="delco-filtro-chip-tipo">Fecha</span><span>{{ fecha_desde|default:"…" }} → {{ fecha_hasta|default:"…" }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-        {% if orden == 'asignados' or orden == 'registro' %}<a class="delco-filtro-chip" href="?{% url_sin 'orden' %}"><span class="delco-filtro-chip-tipo">Orden</span><span>{{ orden }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-        {% if mostrar_ocultos %}<a class="delco-filtro-chip" href="?{% url_sin 'mostrar_ocultos' %}"><span class="delco-filtro-chip-tipo">Ocultos</span><span>Visibles</span><i class="bi bi-x-lg"></i></a>{% endif %}
+        {% if query %}{% filtro_chip "Buscar" "query" %}{{ query }}{% endfiltro_chip %}{% endif %}
+        {% if estado %}{% filtro_chip "Estado" "estado" %}{{ estado }}{% endfiltro_chip %}{% endif %}
+        {% if asignacion %}{% filtro_chip "Asignación" "asignacion" %}{{ asignacion }}{% endfiltro_chip %}{% endif %}
+        {% if fecha_desde or fecha_hasta %}{% filtro_chip "Fecha" "fecha_desde,fecha_hasta" %}{{ fecha_desde|default:"…" }} → {{ fecha_hasta|default:"…" }}{% endfiltro_chip %}{% endif %}
+        {% if orden == 'asignados' or orden == 'registro' %}{% filtro_chip "Orden" "orden" %}{{ orden }}{% endfiltro_chip %}{% endif %}
+        {% if mostrar_ocultos %}{% filtro_chip "Ocultos" "mostrar_ocultos" %}Visibles{% endfiltro_chip %}{% endif %}
         {% if tiene_filtros %}<a class="delco-filtro-limpiar" href="{% url 'moreapp_api_catalogo' %}">Quitar filtros</a>{% endif %}
       </div>
     </form>

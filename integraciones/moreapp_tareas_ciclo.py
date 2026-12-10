@@ -481,8 +481,8 @@ def sincronizar_tareas_desde_api(max_pages: int = 8) -> Dict[str, int]:
         por_task.setdefault(tarea.task_id, []).append(tarea)
 
     max_pages = max(1, int(max_pages or 1))
-    # Tope blando opcional; por defecto alto para no cambiar el sync habitual.
-    presupuesto = float(getattr(settings, "MOREAPP_TAREAS_SYNC_BUDGET_SECONDS", 50) or 50)
+    # Tope blando: cortar antes del timeout del proxy (Internal Error en producción).
+    presupuesto = float(getattr(settings, "MOREAPP_TAREAS_SYNC_BUDGET_SECONDS", 20) or 20)
     inicio = time.monotonic()
     for form_id in form_ids:
         if presupuesto > 0 and (time.monotonic() - inicio) >= presupuesto:

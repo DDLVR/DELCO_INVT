@@ -85,9 +85,9 @@
         </div>
       </div>
       <div class="delco-filtro-activos js-filtro-activos">
-        {% if query %}<a class="delco-filtro-chip" href="?{% url_sin 'query' %}"><span class="delco-filtro-chip-tipo">Buscar</span><span>{{ query }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-        {% if solo_internas %}<a class="delco-filtro-chip" href="?{% url_sin 'solo_internas' %}"><span class="delco-filtro-chip-tipo">Ubicación</span><span>En intranet</span><i class="bi bi-x-lg"></i></a>{% endif %}
-        {% if request.GET.solo_internas == 'moreapp' %}<a class="delco-filtro-chip" href="?{% url_sin 'solo_internas' %}"><span class="delco-filtro-chip-tipo">Ubicación</span><span>Solo MoreApp</span><i class="bi bi-x-lg"></i></a>{% endif %}
+        {% if query %}{% filtro_chip "Buscar" "query" %}{{ query }}{% endfiltro_chip %}{% endif %}
+        {% if solo_internas %}{% filtro_chip "Ubicación" "solo_internas" %}En intranet{% endfiltro_chip %}{% endif %}
+        {% if request.GET.solo_internas == 'moreapp' %}{% filtro_chip "Ubicación" "solo_internas" %}Solo MoreApp{% endfiltro_chip %}{% endif %}
         {% if tiene_filtros or request.GET.solo_internas == 'moreapp' %}<a class="delco-filtro-limpiar" href="{% url 'moreapp_api_datasources' %}">Quitar filtros</a>{% endif %}
       </div>
     </form>

@@ -4,60 +4,86 @@
 {% block title %}Validar informes MoreApp{% endblock %}
 
 {% block content %}
-<div class="container-fluid py-4 delco-catalogo">
-  <div class="delco-catalogo-hero mb-3">
-    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
+<div class="container-fluid py-4 delco-catalogo delco-validacion">
+  <div class="delco-validacion-cabeza mb-3">
+    <div class="delco-validacion-titulo">
       <div>
         <p class="delco-catalogo-kicker mb-1">MoreApp</p>
-        <h1 class="h3 mb-1">Validar informes</h1>
-        <p class="text-muted mb-0">Informes que ya llegaron y todavía no confirma un administrativo. Validar los saca de esta cola.</p>
+        <h1 class="h4 mb-0">Validar informes</h1>
       </div>
-      <div class="delco-action-bar">
-        <a href="{% url 'reportes_moreapp_list' %}" class="delco-action-btn is-help">
-          <span class="delco-action-btn-icon"><i class="bi bi-clipboard-data"></i></span>
-          Reportes MoreApp
-        </a>
+      <div class="d-flex flex-wrap gap-2">
+        <a href="{% url 'reportes_moreapp_list' %}" class="btn btn-sm btn-outline-secondary">Reportes MoreApp</a>
       </div>
     </div>
+
+    {% if contadores.por_validar %}
+    <div class="delco-validacion-resumen" role="status">
+      <a class="delco-validacion-cifra" href="{% url 'validacion_moreapp' %}">
+        <span>Faltan por validar</span>
+        <strong>{{ contadores.por_validar }}</strong>
+      </a>
+      <a class="delco-validacion-cifra" href="?cola=advertencia">
+        <span>Con advertencia</span>
+        <strong>{{ contadores.CON_ADVERTENCIA|default:0 }}</strong>
+      </a>
+      <a class="delco-validacion-cifra{% if contadores.envejecidos %} is-alerta{% endif %}" href="?cola=envejecidos">
+        <span>Más de 7 días</span>
+        <strong>{{ contadores.envejecidos|default:0 }}</strong>
+      </a>
+      {% if contadores.llegaron_hoy %}
+      <div class="delco-validacion-cifra">
+        <span>Últimas 24 h</span>
+        <strong>{{ contadores.llegaron_hoy }}</strong>
+      </div>
+      {% endif %}
+      {% if cola or buscar or formulario or tecnico or cliente or revisado or fecha_desde or fecha_hasta or periodo %}
+      <a href="{% url 'validacion_moreapp' %}" class="btn btn-sm btn-outline-primary align-self-center">Ver cola pendiente</a>
+      {% endif %}
+    </div>
+    {% elif contadores.historicos %}
+    <p class="small mb-0 mt-2" role="status">
+      No quedan informes recientes por validar.
+      <a href="?cola=historicos">Ver históricos</a>
+    </p>
+    {% endif %}
+    {% if contadores.historicos and contadores.por_validar %}
+    <p class="small text-muted mb-0 mt-2">
+      {{ contadores.historicos }} informe{{ contadores.historicos|pluralize }} antiguo{{ contadores.historicos|pluralize }} llegaron tarde.
+      <a href="?cola=historicos">Ver históricos</a>
+    </p>
+    {% endif %}
   </div>
 
-  <div class="row g-2 mb-3">
-    <div class="col-6 col-md-3">
-      <div class="delco-catalogo-stat">
-        <span class="delco-catalogo-stat-icon"><i class="bi bi-inbox"></i></span>
-        <div>
-          <div class="text-muted small">Por validar</div>
-          <div class="fs-4 fw-semibold">{{ contadores.por_validar|default:0 }}</div>
-        </div>
+  <details class="delco-validacion-descarga mb-3" id="descargar-informes">
+    <summary>Descargar informes</summary>
+    <form method="get" action="{% url 'validacion_moreapp_descargar' %}" data-delco-full-nav="1" class="row g-2 align-items-end">
+      <div class="col-12 col-md-4 col-lg-3">
+        <label class="form-label small mb-1" for="descarga-estado">Informes</label>
+        <select class="form-select form-select-sm" id="descarga-estado" name="estado">
+          <option value="validados" {% if descarga_estado == 'validados' %}selected{% endif %}>Validados</option>
+          <option value="pendientes" {% if descarga_estado == 'pendientes' %}selected{% endif %}>Falta validar</option>
+          <option value="todos" {% if descarga_estado == 'todos' %}selected{% endif %}>Validados y los que faltan</option>
+        </select>
       </div>
-    </div>
-    <div class="col-6 col-md-3">
-      <div class="delco-catalogo-stat">
-        <span class="delco-catalogo-stat-icon is-info"><i class="bi bi-hourglass-split"></i></span>
-        <div>
-          <div class="text-muted small">Sin advertencia</div>
-          <div class="fs-4 fw-semibold">{{ contadores.PENDIENTE|default:0 }}</div>
-        </div>
+      <div class="col-6 col-md-3 col-lg-2">
+        <label class="form-label small mb-1" for="descarga-desde">Desde</label>
+        <input type="date" class="form-control form-control-sm" id="descarga-desde" name="desde" value="{{ descarga_desde }}">
       </div>
-    </div>
-    <div class="col-6 col-md-3">
-      <div class="delco-catalogo-stat">
-        <span class="delco-catalogo-stat-icon"><i class="bi bi-exclamation-triangle"></i></span>
-        <div>
-          <div class="text-muted small">Con advertencia</div>
-          <div class="fs-4 fw-semibold">{{ contadores.CON_ADVERTENCIA|default:0 }}</div>
-        </div>
+      <div class="col-6 col-md-3 col-lg-2">
+        <label class="form-label small mb-1" for="descarga-hasta">Hasta</label>
+        <input type="date" class="form-control form-control-sm" id="descarga-hasta" name="hasta" value="{{ descarga_hasta }}">
       </div>
-    </div>
-    <div class="col-6 col-md-3">
-      <div class="delco-catalogo-stat">
-        <span class="delco-catalogo-stat-icon {% if contadores.envejecidos %}is-danger{% else %}is-muted{% endif %}"><i class="bi bi-clock-history"></i></span>
-        <div>
-          <div class="text-muted small">Sin validar &gt; 7 días</div>
-          <div class="fs-4 fw-semibold">{{ contadores.envejecidos|default:0 }}</div>
-        </div>
+      <div class="col-12 col-md-auto">
+        <button type="submit" class="btn btn-sm btn-primary">
+          <i class="bi bi-file-earmark-excel me-1"></i> Descargar Excel
+        </button>
       </div>
-    </div>
+    </form>
+  </details>
+
+  <div class="d-flex flex-wrap gap-2 mb-2">
+    <a href="{% url 'validacion_moreapp' %}" class="btn btn-sm {% if not cola or cola != 'validados' %}btn-primary{% else %}btn-outline-primary{% endif %}">Falta validar</a>
+    <a href="?cola=validados" class="btn btn-sm {% if cola == 'validados' %}btn-primary{% else %}btn-outline-primary{% endif %}">Validados</a>
   </div>
 
   <div class="delco-catalogo-filters mb-3">
@@ -78,11 +104,52 @@
               <option value="pendientes">Sin advertencia ({{ contadores.PENDIENTE|default:0 }})</option>
               <option value="advertencia">Con advertencia ({{ contadores.CON_ADVERTENCIA|default:0 }})</option>
               <option value="envejecidos">Más de 7 días ({{ contadores.envejecidos|default:0 }})</option>
+              <option value="historicos">Históricos antiguos ({{ contadores.historicos|default:0 }})</option>
+              <option value="todos">Todos por validar</option>
               <option value="validados">Validados ({{ contadores.REVISADO|default:0 }})</option>
             </select>
           </div>
+          <div data-filtro-panel="formulario" data-filtro-titulo="Formulario" data-filtro-param="formulario" class="d-none">
+            <input type="text" class="form-control form-control-sm" list="listaFormulariosValidacion" data-filtro-valor placeholder="Elige o escribe un formulario" autocomplete="off" aria-label="Formulario">
+            <datalist id="listaFormulariosValidacion">
+              {% for nombre in formularios_filtro %}<option value="{{ nombre }}"></option>{% endfor %}
+            </datalist>
+          </div>
+          <div data-filtro-panel="tecnico" data-filtro-titulo="Técnico" data-filtro-param="tecnico" class="d-none">
+            <input type="text" class="form-control form-control-sm" list="listaTecnicosValidacion" data-filtro-valor placeholder="Elige o escribe un técnico" autocomplete="off" aria-label="Técnico">
+            <datalist id="listaTecnicosValidacion">
+              {% for nombre in tecnicos_filtro %}<option value="{{ nombre }}"></option>{% endfor %}
+            </datalist>
+          </div>
+          <div data-filtro-panel="cliente" data-filtro-titulo="Cliente" data-filtro-param="cliente" class="d-none">
+            <div class="delco-ac" data-ac-url="{{ delco_api.buscar_clientes|default:'/api/buscar-clientes/' }}" data-ac-min="2" data-ac-value-field="numero_cliente">
+              <input type="text" class="form-control form-control-sm delco-ac-input" placeholder="Elige o escribe un cliente" autocomplete="off" aria-label="Cliente">
+              <div class="delco-ac-results list-group shadow-sm d-none"></div>
+            </div>
+          </div>
+          <div data-filtro-panel="revisado" data-filtro-titulo="Validó" data-filtro-param="revisado" class="d-none">
+            <input type="search" class="form-control form-control-sm" placeholder="Nombre de quien validó" aria-label="Validó">
+          </div>
+          <div data-filtro-panel="fecha" data-filtro-titulo="Fecha de llegada" data-filtro-modo="fecha" data-filtro-desde="fecha_desde" data-filtro-hasta="fecha_hasta" class="d-none">
+            <input type="date" class="form-control form-control-sm" aria-label="Desde">
+          </div>
+          <div data-filtro-panel="periodo" data-filtro-titulo="Periodo de llegada" data-filtro-param="periodo" class="d-none">
+            <select class="form-select form-select-sm" data-orden-lista="no" aria-label="Periodo">
+              <option value="">Elige un periodo</option>
+              <option value="1">Hoy</option>
+              <option value="7">Últimos 7 días</option>
+              <option value="30">Últimos 30 días</option>
+            </select>
+          </div>
+          <div data-filtro-panel="orden" data-filtro-titulo="Orden de llegada" data-filtro-param="orden" class="d-none">
+            <select class="form-select form-select-sm" data-orden-lista="no" aria-label="Orden">
+              <option value="">Elige un orden</option>
+              <option value="recientes">Más recientes primero</option>
+              <option value="antiguos">Más antiguos primero</option>
+            </select>
+          </div>
           <div data-filtro-panel="q" data-filtro-titulo="Buscar" data-filtro-param="q" class="d-none">
-            <input type="search" class="form-control form-control-sm" placeholder="Formulario, cliente, ID…" aria-label="Buscar">
+            <input type="search" class="form-control form-control-sm" placeholder="Formulario, cliente, técnico, ID…" aria-label="Buscar">
           </div>
         </div>
         <div class="col-12 col-md-3 col-xl-3 d-none js-filtro-rango">
@@ -94,33 +161,18 @@
         </div>
       </div>
       <div class="delco-filtro-activos js-filtro-activos">
-        {% if cola %}
-        <a class="delco-filtro-chip" data-delco-partial="1" href="?{% url_sin 'cola' %}" title="Quitar este filtro">
-          <span class="delco-filtro-chip-tipo">Cola</span>
-          <span>{% if cola == 'pendientes' %}Sin advertencia{% elif cola == 'advertencia' %}Con advertencia{% elif cola == 'envejecidos' %}Más de 7 días{% elif cola == 'validados' %}Validados{% else %}{{ cola }}{% endif %}</span>
-          <i class="bi bi-x-lg" aria-hidden="true"></i>
-        </a>
-        {% endif %}
-        {% if buscar %}
-        <a class="delco-filtro-chip" data-delco-partial="1" href="?{% url_sin 'q' %}" title="Quitar este filtro">
-          <span class="delco-filtro-chip-tipo">Buscar</span>
-          <span>{{ buscar }}</span>
-          <i class="bi bi-x-lg" aria-hidden="true"></i>
-        </a>
-        {% endif %}
-        {% if cola or buscar %}
-        <a class="delco-filtro-limpiar" data-delco-partial="1" href="?{% url_sin 'cola' 'q' %}">Quitar filtros</a>
-        {% endif %}
+        {% include 'partials/_filtros_activos.html' with filtros_parciales=1 %}
       </div>
     </div>
   </div>
 
   <div class="delco-catalogo-panel">
-    <div class="delco-catalogo-panel-head">
-      <strong>Informes por validar</strong>
-      <span class="badge bg-secondary">{{ page_obj.paginator.count }}</span>
-    </div>
     <div id="js-lista-validacion">
+    <div class="delco-catalogo-panel-head">
+      <strong>{% if cola == 'validados' %}Informes validados{% elif cola == 'historicos' %}Informes históricos{% else %}Informes por validar{% endif %}</strong>
+      <span class="badge bg-secondary">{{ page_obj.paginator.count }}</span>
+      <span class="small text-muted ms-2">Ordenados por fecha de llegada</span>
+    </div>
     <div class="table-responsive">
       <table class="table table-hover mb-0 align-middle">
         <thead>
@@ -128,7 +180,8 @@
             <th>Informe</th>
             <th>Cliente</th>
             <th class="d-none d-md-table-cell">Técnico</th>
-            <th class="d-none d-lg-table-cell">Llegó</th>
+            <th>Llegó</th>
+            <th class="d-none d-lg-table-cell">Fecha del informe</th>
             <th>Estado</th>
             <th class="d-none d-md-table-cell">{% if cola == 'validados' %}Validó{% else %}Qué falta{% endif %}</th>
             <th></th>
@@ -154,15 +207,19 @@
               {% endif %}
             </td>
             <td class="small d-none d-md-table-cell">{{ reg.tecnico_visible|default:"—" }}</td>
-            <td class="small text-nowrap d-none d-lg-table-cell">
-              {{ reg.fecha_visible|date:"d/m/Y H:i" }}
+            <td class="small text-nowrap">
+              {{ reg.fecha_recepcion|date:"d/m/Y" }}
               {% if reg.envejecido %}<div class="text-danger">Más de 7 días</div>{% endif %}
+              {% if reg.historico_tardio %}<div class="text-warning">Antiguo al llegar</div>{% endif %}
+            </td>
+            <td class="small text-nowrap d-none d-lg-table-cell">
+              {% if reg.fecha_envio %}{{ reg.fecha_envio|date:"d/m/Y" }}{% elif reg.fecha_visible %}{{ reg.fecha_visible|date:"d/m/Y" }}{% else %}—{% endif %}
             </td>
             <td>{% badge_moreapp_revision reg.estado_revision reg.get_estado_revision_display %}</td>
             <td class="small d-none d-md-table-cell delco-cell-wrap">
               {% if cola == 'validados' %}
                 {% if reg.revisado_nombre %}{{ reg.revisado_nombre }}{% else %}<span class="text-muted">Sin cuenta registrada</span>{% endif %}
-                {% if reg.fecha_revision %}<div class="text-muted">{{ reg.fecha_revision|date:"d/m/Y H:i" }}</div>{% endif %}
+                {% if reg.fecha_revision %}<div class="text-muted">{{ reg.fecha_revision|date:"d/m/Y" }}</div>{% endif %}
               {% elif reg.alerta_preview %}{{ reg.alerta_preview }}{% else %}<span class="text-muted">Listo para validar</span>{% endif %}
             </td>
             <td class="text-end text-nowrap">
@@ -171,9 +228,9 @@
           </tr>
           {% empty %}
           <tr>
-            <td colspan="7" class="text-center text-muted py-4">
+            <td colspan="8" class="text-center text-muted py-4">
               <i class="bi bi-check2-circle fs-4 d-block mb-2"></i>
-              {% if cola == 'validados' %}No hay informes validados{% if buscar %} con este filtro{% endif %}.{% else %}No hay informes pendientes de validación{% if buscar or cola %} con este filtro{% endif %}.{% endif %}
+              {% if cola == 'validados' %}No hay informes validados{% if hay_filtros %} con este filtro{% endif %}.{% elif cola == 'historicos' %}No hay informes históricos{% if buscar or formulario %} con este filtro{% endif %}.{% else %}No hay informes pendientes de validación{% if hay_filtros %} con este filtro{% endif %}.{% endif %}
             </td>
           </tr>
           {% endfor %}

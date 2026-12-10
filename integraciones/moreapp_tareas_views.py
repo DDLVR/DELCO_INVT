@@ -1307,6 +1307,36 @@ def _cuerpo_json(request) -> Dict[str, Any]:
     return {key: request.POST.get(key) for key in request.POST}
 
 
+def _inbox_con_validacion(request, payload):
+    """Añade el aviso de informes que todavía faltan por validar."""
+    por = 0
+    try:
+        from web.moreapp_avisos import _conteos_globales_aviso
+
+        if getattr(request.user, "rol", None) in ("ADMIN", "ADMINISTRATIVO"):
+            por = int(_conteos_globales_aviso(request.user).get("por_revisar") or 0)
+    except Exception:
+        por = 0
+    payload["por_validar"] = por
+    payload["avisos_total"] = int(payload.get("tareas_alertas") or 0) + por
+    if por:
+        items = list(payload.get("items") or [])
+        items.insert(
+            0,
+            {
+                "id": "validacion",
+                "tipo": "VALIDACION",
+                "titulo": "Informes por validar",
+                "texto": "Faltan %s informe(s) por validar." % por,
+                "fecha": "",
+                "url": "/operacional/validacion-moreapp/",
+                "leida": False,
+            },
+        )
+        payload["items"] = items
+    return payload
+
+
 @require_GET
 @admin_or_administrativo
 def notificaciones_list_view(request):
@@ -1315,7 +1345,7 @@ def notificaciones_list_view(request):
 
     payload = listar_alertas_inbox(request.user)
     payload["ok"] = True
-    return JsonResponse(payload)
+    return JsonResponse(_inbox_con_validacion(request, payload))
 
 
 @require_POST
@@ -1342,7 +1372,7 @@ def notificaciones_leer_view(request):
         return JsonResponse({"ok": False, "error": "Indica la notificación o todas."}, status=400)
     payload = listar_alertas_inbox(request.user)
     payload["ok"] = True
-    return JsonResponse(payload)
+    return JsonResponse(_inbox_con_validacion(request, payload))
 
 
 @require_GET

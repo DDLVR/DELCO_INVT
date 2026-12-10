@@ -62,6 +62,7 @@ def ingest_submission_items(
     form_name: str = "",
     aplicar_operativo: bool = False,
     max_nuevos: int = 50,
+    mover_inventario: bool = True,
 ) -> Dict[str, int]:
     """Crea IntegracionMoreApp para submissions nuevas. Idempotente por id."""
     stats = {"nuevos": 0, "omitidos": 0, "errores": 0}
@@ -112,10 +113,12 @@ def ingest_submission_items(
     limite_llegada = (time.time() - _DIAS_LLEGADA_INVENTARIO * 86400) * 1000
     for item, sid, ya_existe in seleccion:
         payload = asegurar_payload_api(item, form_name)
-        mueve_inventario = aplicar_operativo or (
-            not ya_existe
-            and _fecha_item(item) >= limite_llegada
-            and _resolver_formulario(payload["info"].get("formName") or "") == "MANTENIMIENTO_TELEMETRIA_V3"
+        mueve_inventario = mover_inventario and (
+            aplicar_operativo or (
+                not ya_existe
+                and _fecha_item(item) >= limite_llegada
+                and _resolver_formulario(payload["info"].get("formName") or "") == "MANTENIMIENTO_TELEMETRIA_V3"
+            )
         )
         try:
             resultado = procesar_payload_moreapp(
@@ -190,4 +193,193 @@ def _ingest_asignados(*, aplicar_operativo: bool) -> Dict[str, int]:
         )
         for key in total:
             total[key] += stats.get(key, 0)
+    return total
+
+
+_CACHE_RECIENTES = "moreapp:validacion_recientes"
+_LOCK_RECIENTES = "moreapp:validacion_recientes_lock"
+_HECHOS_RECIENTES = "moreapp:validacion_recientes_hechos"
+_DIAS_RECIENTES = 7
+_PAGINAS_RECIENTES = 6
+_PRESUPUESTO_RECIENTES = 20.0
+
+
+def _nombre_formulario(form: Dict[str, Any]) -> str:
+    meta = form.get("meta") if isinstance(form.get("meta"), dict) else {}
+    return str(meta.get("name") or form.get("name") or form.get("id") or "").strip()
+
+
+def _submissions_recientes(form_id: str, desde_ms: float) -> List[Dict[str, Any]]:
+    from integraciones.moreapp_api import list_submissions
+
+    recientes: List[Dict[str, Any]] = []
+    for pagina in range(_PAGINAS_RECIENTES):
+        raw = list_submissions(
+            form_id,
+            pagina,
+            {"pageSize": _PAGE_SIZE, "sort": [{"key": "info.date", "direction": -1}]},
+        )
+        items = _items(raw)
+        if not items:
+            break
+        corto = False
+        for item in items:
+            if _fecha_item(item) >= desde_ms:
+                recientes.append(item)
+            else:
+                corto = True
+                break
+        if corto or len(items) < _PAGE_SIZE:
+            break
+        total = raw.get("totalSize") if isinstance(raw, dict) else None
+        try:
+            if total is not None and (pagina + 1) * _PAGE_SIZE >= int(total):
+                break
+        except (TypeError, ValueError):
+            pass
+    return recientes
+
+
+def ingest_formularios_recientes_si_corresponde() -> Optional[Dict[str, int]]:
+    """Trae a validación los informes recientes de todos los formularios que están llegando.
+
+    La cola no depende solo de los formularios asignados: revisa cada formulario activo
+    y registra los envíos de los últimos días que todavía no están en el sistema.
+    """
+    if not bool(getattr(settings, "MOREAPP_API_ENABLED", False)):
+        return None
+    from web.perf_cache import _en_tests
+
+    if _en_tests() and not bool(getattr(settings, "MOREAPP_VALIDACION_INGEST_EN_TESTS", False)):
+        return None
+    if cache.get(_CACHE_RECIENTES):
+        return None
+    if not cache.add(_LOCK_RECIENTES, 1, 45):
+        return None
+    try:
+        return _ingest_formularios_recientes()
+    except Exception:
+        logger.exception("No se pudieron traer los informes recientes para validar")
+        return None
+    finally:
+        cache.delete(_LOCK_RECIENTES)
+
+
+def solicitar_formularios_recientes_si_corresponde() -> Optional[Dict[str, int]]:
+    """Deja la revisión de formularios fuera de la carga de la página.
+
+    En pruebas corre al tiro para que la cola quede lista antes de responder.
+    """
+    from web.perf_cache import _en_tests, en_segundo_plano
+
+    if _en_tests():
+        return ingest_formularios_recientes_si_corresponde()
+    if not bool(getattr(settings, "MOREAPP_API_ENABLED", False)):
+        return None
+    if cache.get(_CACHE_RECIENTES) or cache.get(_LOCK_RECIENTES):
+        return None
+    en_segundo_plano(_completar_formularios_recientes)
+    return None
+
+
+def _completar_formularios_recientes() -> None:
+    """Sigue con los formularios pendientes sin hacer esperar la página."""
+    for _ in range(16):
+        if cache.get(_CACHE_RECIENTES):
+            return
+        antes = list(cache.get(_HECHOS_RECIENTES) or [])
+        ingest_formularios_recientes_si_corresponde()
+        if cache.get(_CACHE_RECIENTES):
+            return
+        despues = list(cache.get(_HECHOS_RECIENTES) or [])
+        if despues == antes:
+            return
+
+
+def _ingest_formularios_recientes() -> Dict[str, int]:
+    from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+
+    from integraciones.moreapp_api import MoreAppApiConfigError, MoreAppApiError, list_all_forms
+
+    total = {"nuevos": 0, "omitidos": 0, "errores": 0, "formularios": 0}
+    forms = [
+        form for form in list_all_forms()
+        if isinstance(form, dict) and str(form.get("id") or "").strip()
+    ]
+    hechos = set(cache.get(_HECHOS_RECIENTES) or [])
+    pendientes = [
+        form for form in forms
+        if str(form.get("id") or "").strip() not in hechos
+        and str(form.get("status") or "ACTIVE").upper() == "ACTIVE"
+    ]
+    if not pendientes:
+        cache.set(_CACHE_RECIENTES, 1, 180)
+        cache.delete(_HECHOS_RECIENTES)
+        return total
+
+    desde_ms = (time.time() - _DIAS_RECIENTES * 86400) * 1000
+    inicio = time.monotonic()
+    consultados = []
+
+    def _uno(form):
+        form_id = str(form.get("id") or "").strip()
+        try:
+            return form, _submissions_recientes(form_id, desde_ms), None
+        except (MoreAppApiConfigError, MoreAppApiError) as exc:
+            return form, [], exc
+        except Exception as exc:
+            return form, [], exc
+
+    trabajadores = min(4, max(1, len(pendientes)))
+    pool = ThreadPoolExecutor(max_workers=trabajadores)
+    try:
+        pendientes_fut = {pool.submit(_uno, form) for form in pendientes}
+        while pendientes_fut:
+            if time.monotonic() - inicio > _PRESUPUESTO_RECIENTES and consultados:
+                break
+            listos, pendientes_fut = wait(pendientes_fut, timeout=1, return_when=FIRST_COMPLETED)
+            for futuro in listos:
+                form, items, error = futuro.result()
+                form_id = str(form.get("id") or "").strip()
+                consultados.append(form_id)
+                if error is not None:
+                    logger.warning("Validación MoreApp: no se listó %s (%s)", form_id, error)
+                    total["errores"] += 1
+                    continue
+                if not items:
+                    continue
+                total["formularios"] += 1
+                stats = ingest_submission_items(
+                    items,
+                    form_name=_nombre_formulario(form),
+                    aplicar_operativo=False,
+                    max_nuevos=300,
+                    mover_inventario=False,
+                )
+                for key in ("nuevos", "omitidos", "errores"):
+                    total[key] += stats.get(key, 0)
+                if time.monotonic() - inicio > _PRESUPUESTO_RECIENTES:
+                    break
+    finally:
+        pool.shutdown(wait=False)
+
+    hechos.update(consultados)
+    ids_activos = {
+        str(form.get("id") or "").strip()
+        for form in forms
+        if str(form.get("status") or "ACTIVE").upper() == "ACTIVE"
+    }
+    if ids_activos and ids_activos.issubset(hechos):
+        cache.set(_CACHE_RECIENTES, 1, 180)
+        cache.delete(_HECHOS_RECIENTES)
+    else:
+        cache.set(_HECHOS_RECIENTES, list(hechos), 600)
+
+    if total["nuevos"]:
+        try:
+            from web.moreapp_avisos import invalidar_caches_aviso_moreapp
+
+            invalidar_caches_aviso_moreapp()
+        except Exception:
+            pass
     return total

@@ -165,18 +165,18 @@
               </div>
             </div>
             <div class="delco-filtro-activos js-filtro-activos">
-              {% if q %}<a class="delco-filtro-chip" href="?{% url_sin 'q' %}"><span class="delco-filtro-chip-tipo">Buscar</span><span>{{ q }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-              {% if numero_cliente_seleccionado %}<a class="delco-filtro-chip" href="?{% url_sin 'numero_cliente' %}"><span class="delco-filtro-chip-tipo">Nº cliente</span><span>{{ numero_cliente_seleccionado }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-              {% if nombre_seleccionado %}<a class="delco-filtro-chip" href="?{% url_sin 'nombre' %}"><span class="delco-filtro-chip-tipo">Nombre</span><span>{{ nombre_seleccionado }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-              {% if proyecto_seleccionado %}<a class="delco-filtro-chip" href="?{% url_sin 'proyecto' %}"><span class="delco-filtro-chip-tipo">Proyecto</span><span>{{ proyecto_seleccionado }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-              {% if comuna_seleccionada %}<a class="delco-filtro-chip" href="?{% url_sin 'comuna' %}"><span class="delco-filtro-chip-tipo">Comuna</span><span>{{ comuna_seleccionada }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-              {% if sector_seleccionado %}<a class="delco-filtro-chip" href="?{% url_sin 'sector' %}"><span class="delco-filtro-chip-tipo">Sector</span><span>{{ sector_seleccionado }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-              {% if tipo_suministro_seleccionado %}<a class="delco-filtro-chip" href="?{% url_sin 'tipo_suministro' %}"><span class="delco-filtro-chip-tipo">Tipo suministro</span><span>{{ tipo_suministro_seleccionado }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-              {% if marca_seleccionada %}<a class="delco-filtro-chip" href="?{% url_sin 'marca' %}"><span class="delco-filtro-chip-tipo">Marca</span><span>{{ marca_seleccionada }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-              {% if serie_seleccionada %}<a class="delco-filtro-chip" href="?{% url_sin 'serie' %}"><span class="delco-filtro-chip-tipo">Serie</span><span>{{ serie_seleccionada }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-              {% if empresa_seleccionada %}<a class="delco-filtro-chip" href="?{% url_sin 'empresa' %}"><span class="delco-filtro-chip-tipo">Empresa</span><span>{{ empresa_seleccionada }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-              {% if ip_seleccionada %}<a class="delco-filtro-chip" href="?{% url_sin 'ip' %}"><span class="delco-filtro-chip-tipo">IP</span><span>{{ ip_seleccionada }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-              {% if solo_duplicados %}<a class="delco-filtro-chip" href="?{% url_sin 'solo_duplicados' %}"><span class="delco-filtro-chip-tipo">Duplicados</span><span>Solo duplicados</span><i class="bi bi-x-lg"></i></a>{% endif %}
+              {% if q %}{% filtro_chip "Buscar" "q" %}{{ q }}{% endfiltro_chip %}{% endif %}
+              {% if numero_cliente_seleccionado %}{% filtro_chip "Nº cliente" "numero_cliente" %}{{ numero_cliente_seleccionado }}{% endfiltro_chip %}{% endif %}
+              {% if nombre_seleccionado %}{% filtro_chip "Nombre" "nombre" %}{{ nombre_seleccionado }}{% endfiltro_chip %}{% endif %}
+              {% if proyecto_seleccionado %}{% filtro_chip "Proyecto" "proyecto" %}{{ proyecto_seleccionado }}{% endfiltro_chip %}{% endif %}
+              {% if comuna_seleccionada %}{% filtro_chip "Comuna" "comuna" %}{{ comuna_seleccionada }}{% endfiltro_chip %}{% endif %}
+              {% if sector_seleccionado %}{% filtro_chip "Sector" "sector" %}{{ sector_seleccionado }}{% endfiltro_chip %}{% endif %}
+              {% if tipo_suministro_seleccionado %}{% filtro_chip "Tipo suministro" "tipo_suministro" %}{{ tipo_suministro_seleccionado }}{% endfiltro_chip %}{% endif %}
+              {% if marca_seleccionada %}{% filtro_chip "Marca" "marca" %}{{ marca_seleccionada }}{% endfiltro_chip %}{% endif %}
+              {% if serie_seleccionada %}{% filtro_chip "Serie" "serie" %}{{ serie_seleccionada }}{% endfiltro_chip %}{% endif %}
+              {% if empresa_seleccionada %}{% filtro_chip "Empresa" "empresa" %}{{ empresa_seleccionada }}{% endfiltro_chip %}{% endif %}
+              {% if ip_seleccionada %}{% filtro_chip "IP" "ip" %}{{ ip_seleccionada }}{% endfiltro_chip %}{% endif %}
+              {% if solo_duplicados %}{% filtro_chip "Duplicados" "solo_duplicados" %}Solo duplicados{% endfiltro_chip %}{% endif %}
               {% if q or numero_cliente_seleccionado or nombre_seleccionado or proyecto_seleccionado or comuna_seleccionada or sector_seleccionado or tipo_suministro_seleccionado or marca_seleccionada or serie_seleccionada or empresa_seleccionada or ip_seleccionada or solo_duplicados %}
               <a class="delco-filtro-limpiar" id="btnLimpiarFiltroTabla" href="{% url 'clientes_list' %}{% if alarma %}?alarma={{ alarma|urlencode }}{% endif %}">Quitar filtros</a>
               {% endif %}

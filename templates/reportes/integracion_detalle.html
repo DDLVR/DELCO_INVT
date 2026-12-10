@@ -8,58 +8,100 @@
 {% with d=registro.datos_procesados %}
 <div class="container-fluid py-4 delco-catalogo">
 
-  <div class="delco-catalogo-hero mb-3">
-    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
-      <div>
-        <p class="delco-catalogo-kicker mb-1">Reportes MoreApp</p>
-        <h1 class="h3 mb-1">{{ registro.nombre_formulario|default:"—" }}</h1>
-        <p class="text-muted mb-2">Registro #{{ registro.numero_correlativo|default:registro.pk }} · ID {{ registro.moreapp_submission_id }}</p>
-        <div class="d-flex flex-wrap gap-2 align-items-center">
-          {% if es_alerta_critica %}
-          <span class="badge bg-danger">
-            <i class="bi bi-exclamation-octagon-fill"></i> Alerta crítica
-          </span>
-          {% elif registro.alerta_doble_trabajo %}
-          <span class="badge bg-warning text-dark">
-            <i class="bi bi-exclamation-triangle-fill"></i> Alerta doble trabajo
-          </span>
-          {% endif %}
-          {% if registro.estado_revision == 'PENDIENTE' %}
-          {% badge_moreapp_revision "PENDIENTE" "Revisión pendiente" %}
-          {% elif registro.estado_revision %}
-          {% badge_moreapp_revision registro.estado_revision registro.get_estado_revision_display %}
-          {% endif %}
-          {% badge_moreapp_sync registro.estado_sincronizacion registro.get_estado_sincronizacion_display %}
+  <div class="delco-catalogo-hero mb-3" id="validacion-informe">
+    <div>
+      <p class="delco-catalogo-kicker mb-1">Reportes MoreApp</p>
+      <h1 class="h3 mb-1">{{ registro.nombre_formulario|default:"Informe" }}</h1>
+      <p class="mb-1">
+        {% if d.cliente_nombre or d.cliente_codigo %}{{ d.cliente_nombre|default:d.cliente_codigo }}{% endif %}
+        {% if d.tecnico_responsable %}{% if d.cliente_nombre or d.cliente_codigo %} · {% endif %}{{ d.tecnico_responsable }}{% endif %}
+        {% if informe_fecha_trabajo %}{% if d.cliente_nombre or d.cliente_codigo or d.tecnico_responsable %} · {% endif %}{{ informe_fecha_trabajo }}{% endif %}
+      </p>
+      <p class="text-muted mb-2">Informe N° {{ registro.numero_correlativo|default:registro.pk }}</p>
+      <div class="d-flex flex-wrap gap-2 align-items-center">
+        {% if es_alerta_critica %}
+        <span class="badge bg-danger">
+          <i class="bi bi-exclamation-octagon-fill"></i> Alerta crítica
+        </span>
+        {% elif registro.alerta_doble_trabajo %}
+        <span class="badge bg-warning text-dark">
+          <i class="bi bi-exclamation-triangle-fill"></i> Alerta doble trabajo
+        </span>
+        {% endif %}
+        {% if registro.estado_revision == 'PENDIENTE' %}
+        {% badge_moreapp_revision "PENDIENTE" "Pendiente de validar" %}
+        {% elif registro.estado_revision %}
+        {% badge_moreapp_revision registro.estado_revision registro.get_estado_revision_display %}
+        {% endif %}
+      </div>
+    </div>
+    <div class="delco-informe-acciones mt-3">
+      <div class="delco-informe-acciones-fila">
+        {% if registro.estado_revision != 'REVISADO' and registro.estado_revision != 'DESCARTADO' and informe_completo and mostrar_panel_operativo and puede_validar_informe %}
+        <div class="delco-informe-acciones-grupo">
+          <form method="post" action="{% url 'moreapp_marcar_revision' registro.pk %}">
+            {% csrf_token %}
+            <input type="hidden" name="estado_revision" value="REVISADO">
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button type="submit" class="delco-informe-btn is-validar">
+              <i class="bi bi-check2"></i> Validar informe
+            </button>
+          </form>
+          <form method="post"
+                action="{% url 'moreapp_marcar_revision' registro.pk %}"
+                onsubmit="return confirm('¿Descartar este informe? Sale de la cola de validación.');">
+            {% csrf_token %}
+            <input type="hidden" name="estado_revision" value="DESCARTADO">
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button type="submit" class="delco-informe-btn is-neutro">
+              Descartar
+            </button>
+          </form>
         </div>
-      </div>
-      <div class="delco-action-bar">
-        {% if mostrar_panel_operativo and registro.datos_recibidos.data %}
-        <form method="post" action="{% url 'moreapp_reprocesar' registro.pk %}">
-          {% csrf_token %}
-          <button type="submit" class="delco-action-btn is-add">
-            <span class="delco-action-btn-icon"><i class="bi bi-arrow-repeat"></i></span>
-            Reprocesar
-          </button>
-        </form>
         {% endif %}
-        <a href="{{ volver_url }}" class="delco-action-btn is-help">
-          <span class="delco-action-btn-icon"><i class="bi bi-arrow-left"></i></span>
-          Volver
-        </a>
+        <div class="delco-informe-acciones-grupo is-secundario">
+          {% if mostrar_panel_operativo and registro.datos_recibidos.data %}
+          <form method="post" action="{% url 'moreapp_reprocesar' registro.pk %}">
+            {% csrf_token %}
+            <button type="submit" class="delco-informe-btn is-neutro">
+              <i class="bi bi-arrow-repeat"></i> Reprocesar
+            </button>
+          </form>
+          {% endif %}
+          <a href="{{ volver_url }}" class="delco-informe-btn is-neutro">
+            <i class="bi bi-arrow-left"></i> Volver
+          </a>
+        </div>
         {% if registro_delete_url %}
-        <form method="post"
-              action="{{ registro_delete_url }}"
-              class="form-eliminar-reporte-detalle"
-              data-reporte-id="{{ registro.moreapp_submission_id }}">
-          {% csrf_token %}
-          <input type="hidden" name="next" value="{% url 'reportes_moreapp_list' %}">
-          <button type="submit" class="delco-action-btn is-danger">
-            <span class="delco-action-btn-icon"><i class="bi bi-trash"></i></span>
-            Eliminar
-          </button>
-        </form>
+        <div class="delco-informe-acciones-grupo is-riesgo">
+          <form method="post"
+                action="{{ registro_delete_url }}"
+                class="form-eliminar-reporte-detalle"
+                data-reporte-id="{{ registro.moreapp_submission_id }}">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{% url 'reportes_moreapp_list' %}">
+            <button type="submit" class="delco-informe-btn is-eliminar">
+              <i class="bi bi-trash"></i> Eliminar
+            </button>
+          </form>
+        </div>
         {% endif %}
       </div>
+      {% if registro.estado_revision == 'REVISADO' %}
+      <p class="delco-informe-acciones-nota">
+        Validado{% if registro.revisado_nombre %} por <strong>{{ registro.revisado_nombre }}</strong>{% endif %}{% if registro.fecha_revision %} el {{ registro.fecha_revision|date:"d/m/Y" }}{% endif %}.
+      </p>
+      {% elif registro.estado_revision == 'DESCARTADO' %}
+      <p class="delco-informe-acciones-nota">
+        Descartado{% if registro.revisado_nombre %} por <strong>{{ registro.revisado_nombre }}</strong>{% endif %}{% if registro.fecha_revision %} el {{ registro.fecha_revision|date:"d/m/Y" }}{% endif %}.
+      </p>
+      {% elif not informe_completo %}
+      <p class="delco-informe-acciones-nota">El informe todavía no está completo. La validación se habilita cuando llega con las respuestas del formulario.</p>
+      {% elif not mostrar_panel_operativo %}
+      <p class="delco-informe-acciones-nota">Pendiente de validación. La registra un administrativo con su cuenta.</p>
+      {% elif not puede_validar_informe %}
+      <p class="delco-informe-acciones-nota">Este formulario no está asignado a tu rol para validarlo.</p>
+      {% endif %}
     </div>
   </div>
 
@@ -109,152 +151,68 @@
   </div>
   {% endif %}
 
-  <div class="card shadow-sm mb-4 delco-panel-card" id="validacion-informe">
+  {% if informe_resumen %}
+  <div class="card shadow-sm mb-4 delco-panel-card" id="que-se-realizo">
     <div class="card-header card-header-delco py-2">
-      <h6 class="mb-0"><i class="bi bi-clipboard-check"></i> Validación</h6>
+      <h6 class="mb-0"><i class="bi bi-clipboard2-check"></i> Qué se realizó</h6>
     </div>
     <div class="card-body">
-      {% if registro.estado_revision == 'REVISADO' %}
-      <p class="mb-1">
-        <span class="badge bg-success">Validado</span>
-        {% if registro.revisado_nombre %}
-        por <strong>{{ registro.revisado_nombre }}</strong>
-        {% endif %}
-        {% if registro.fecha_revision %}
-        el {{ registro.fecha_revision|date:"d/m/Y H:i" }}
-        {% endif %}
-      </p>
-      <p class="small text-muted mb-0">Quedó registrada la cuenta con la que se validó el informe.</p>
-      {% elif registro.estado_revision == 'DESCARTADO' %}
-      <p class="mb-1">
-        <span class="badge bg-secondary">Descartado</span>
-        {% if registro.revisado_nombre %}
-        por <strong>{{ registro.revisado_nombre }}</strong>
-        {% endif %}
-        {% if registro.fecha_revision %}
-        el {{ registro.fecha_revision|date:"d/m/Y H:i" }}
-        {% endif %}
-      </p>
-      {% elif not informe_completo %}
-      <p class="mb-0 text-muted">El informe todavía no está completo. La validación se habilita cuando llega con las respuestas del formulario.</p>
-      {% elif mostrar_panel_operativo %}
-      <p class="mb-3">El informe está completo. Al validarlo queda tu nombre, el de esta cuenta.</p>
-      <div class="d-flex flex-wrap gap-2">
-        <form method="post" action="{% url 'moreapp_marcar_revision' registro.pk %}">
-          {% csrf_token %}
-          <input type="hidden" name="estado_revision" value="REVISADO">
-          <input type="hidden" name="next" value="{% url 'reportes_moreapp_detalle' registro.pk %}">
-          <button type="submit" class="btn btn-success">
-            <i class="bi bi-check2-circle me-1"></i> Validar informe
-          </button>
-        </form>
-        <form method="post"
-              action="{% url 'moreapp_marcar_revision' registro.pk %}"
-              onsubmit="return confirm('¿Descartar este informe? Sale de la cola de validación.');">
-          {% csrf_token %}
-          <input type="hidden" name="estado_revision" value="DESCARTADO">
-          <input type="hidden" name="next" value="{% url 'reportes_moreapp_detalle' registro.pk %}">
-          <button type="submit" class="btn btn-outline-secondary">
-            <i class="bi bi-x-circle me-1"></i> Descartar
-          </button>
-        </form>
-      </div>
-      {% else %}
-      <p class="mb-0 text-muted">Pendiente de validación. La registra un administrativo con su cuenta.</p>
-      {% endif %}
-    </div>
-  </div>
-
-  {% if moreapp_geo or moreapp_fotos %}
-  <div class="card shadow-sm mb-4 delco-panel-card">
-    <div class="card-header bg-dark text-white py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
-      <h6 class="mb-0"><i class="bi bi-camera"></i> Evidencias de terreno (GPS y fotos)</h6>
-      {% if moreapp_fotos %}
-      <span class="badge bg-light text-dark">
-        {{ moreapp_fotos_disponibles|default:0 }}/{{ moreapp_fotos|length }} con archivo
-      </span>
-      {% endif %}
-    </div>
-    <div class="card-body">
-      {% if moreapp_geo %}
-      <div class="mb-3">
-        <div class="fw-semibold mb-1"><i class="bi bi-geo-alt"></i> Geolocalización</div>
-        {% if moreapp_geo.formatted %}
-        <div class="text-break">{{ moreapp_geo.formatted }}</div>
-        {% endif %}
-        {% if moreapp_geo.latitude is not None and moreapp_geo.longitude is not None %}
-        <div class="small text-muted">
-          Lat {{ moreapp_geo.latitude }} · Lng {{ moreapp_geo.longitude }}
-          {% if moreapp_geo.maps_url %}
-          · <a href="{{ moreapp_geo.maps_url }}" target="_blank" rel="noopener">Abrir en mapa</a>
-          {% endif %}
-        </div>
-        {% endif %}
-      </div>
-      {% endif %}
-
-      {% if moreapp_fotos %}
-      <div class="row g-3">
-        {% for foto in moreapp_fotos %}
-        <div class="col-12 col-sm-6 col-md-4 col-lg-3">
-          <div class="delco-adjunto-card">
-            {% if foto.disponible and foto.media_url %}
-            <a href="{{ foto.media_url }}" target="_blank" rel="noopener" class="delco-adjunto-thumb-wrap">
-              <img src="{{ foto.media_url }}"
-                   alt="{{ foto.label }}"
-                   class="delco-adjunto-thumb"
-                   loading="lazy"
-                   onerror="this.style.display='none'; this.parentElement.insertAdjacentHTML('beforeend','<div class=\'p-3 text-muted small text-center\'>No se pudo cargar</div>');">
-            </a>
-            {% elif foto.disponible and foto.url %}
-            <a href="{{ foto.url }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary w-100 mb-2">
-              Abrir foto
-            </a>
-            {% else %}
-            <div class="delco-adjunto-pdf">
-              <span class="small text-muted text-center px-2">Referencia MoreApp<br>(archivo no en carpeta)</span>
-            </div>
-            {% endif %}
-            <div class="delco-adjunto-meta">
-              <div class="small fw-semibold">{{ foto.label }}</div>
-              {% if foto.nombre_archivo %}
-              <div class="delco-adjunto-name" title="{{ foto.nombre_archivo }}">{{ foto.nombre_archivo }}</div>
-              {% endif %}
-            </div>
-          </div>
+      <div class="delco-informe-datos">
+        {% for item in informe_resumen %}
+        <div class="delco-campo{% if item.label == 'Qué se hizo' or item.label == 'Observación' or item.label == 'Dirección' %} delco-informe-dato-ancho{% endif %}">
+          <div class="delco-campo-label">{{ item.label }}</div>
+          <div class="delco-campo-value">{{ item.value }}</div>
         </div>
         {% endfor %}
       </div>
-      <p class="small text-muted mt-3 mb-0">
-        Si en MoreApp/FTPS activan “guardar imágenes”, los archivos llegan a la carpeta del registro y aquí se muestran en miniatura.
-        Mientras solo exista la referencia <code>gridfs://</code>, la plataforma documenta qué fotos se tomaron.
-      </p>
-      {% endif %}
     </div>
   </div>
   {% endif %}
 
-  {% if respuestas_formulario %}
-  <div class="card shadow-sm mb-4 delco-panel-card">
+  {% if informe_fotos %}
+  <div class="card shadow-sm mb-4 delco-panel-card" id="fotos-trabajo">
     <div class="card-header card-header-delco py-2">
-      <h6 class="mb-0"><i class="bi bi-ui-checks"></i> Respuestas del formulario</h6>
+      <h6 class="mb-0"><i class="bi bi-camera"></i> Fotos del trabajo</h6>
     </div>
     <div class="card-body">
-      {% include "integraciones/_moreapp_respuestas.html" with campos=respuestas_formulario %}
+      <div class="delco-campo-galeria delco-campo-galeria-destacada">
+        {% for grupo in informe_fotos %}
+          {% for archivo in grupo.files %}
+            {% if archivo.url %}
+            <div class="delco-campo-foto-bloque">
+              <a class="delco-campo-foto" href="{{ archivo.url }}" data-delco-lightbox data-title="{{ grupo.label }}" data-download="{{ archivo.download_url|default:archivo.url }}" target="_blank" rel="noopener">
+                <img src="{{ archivo.url }}" alt="{{ grupo.label }}" loading="lazy"
+                     onerror="this.style.display='none'; this.nextElementSibling.textContent='{{ grupo.label|escapejs }} · foto registrada';">
+                <span>{{ grupo.label }}</span>
+              </a>
+              <a class="btn btn-sm btn-outline-primary delco-foto-descargar" href="{{ archivo.download_url|default:archivo.url }}" download data-delco-full-nav="1">
+                <i class="bi bi-download"></i> Descargar
+              </a>
+            </div>
+            {% else %}
+            <div class="delco-campo">
+              <div class="delco-campo-label">{{ grupo.label }}</div>
+              <div class="text-muted">Foto registrada</div>
+            </div>
+            {% endif %}
+          {% endfor %}
+        {% endfor %}
+      </div>
     </div>
   </div>
   {% endif %}
 
   <div class="row g-4">
 
-    <!-- Columna izquierda: datos clave -->
-    <div class="col-lg-7">
+    <!-- Datos del trabajo -->
+    <div class="col-12">
+    <p class="small text-muted mb-3">Datos del cliente y del trabajo</p>
 
     {% if d.formulario_canonico == 'LECTURA' %}
 
       <!-- LECTURA: Cliente + Suministro -->
       <div class="card shadow-sm mb-4 delco-panel-card">
-        <div class="card-header bg-primary text-white py-2">
+        <div class="card-header card-header-delco py-2">
           <h6 class="mb-0"><i class="bi bi-person-fill"></i> Cliente</h6>
         </div>
         <div class="card-body">
@@ -275,7 +233,7 @@
 
       <!-- LECTURA: Medidor -->
       <div class="card shadow-sm mb-4 delco-panel-card">
-        <div class="card-header bg-dark text-white py-2">
+        <div class="card-header card-header-delco py-2">
           <h6 class="mb-0"><i class="bi bi-speedometer2"></i> Medidor</h6>
         </div>
         <div class="card-body">
@@ -296,7 +254,7 @@
 
       <!-- LECTURA: Visita -->
       <div class="card shadow-sm mb-4 delco-panel-card">
-        <div class="card-header bg-secondary text-white py-2">
+        <div class="card-header card-header-delco py-2">
           <h6 class="mb-0"><i class="bi bi-clipboard2-check"></i> Visita</h6>
         </div>
         <div class="card-body">
@@ -308,11 +266,7 @@
             <dt class="col-sm-5">Formato CSV</dt>
             <dd class="col-sm-7">{{ d.formato_csv|default:"—" }}</dd>
             <dt class="col-sm-5">Fecha de la visita</dt>
-            <dd class="col-sm-7">{{ d.fecha_trabajo|default:"—" }}</dd>
-            {% if d.location %}
-            <dt class="col-sm-5">Ubicación</dt>
-            <dd class="col-sm-7"><span class="text-break">{{ d.location }}</span></dd>
-            {% endif %}
+            <dd class="col-sm-7">{{ informe_fecha_trabajo|default:"—" }}</dd>
           </dl>
         </div>
       </div>
@@ -364,7 +318,7 @@
 
       <!-- MANTENIMIENTO: Cliente -->
       <div class="card shadow-sm mb-4 delco-panel-card">
-        <div class="card-header bg-primary text-white py-2">
+        <div class="card-header card-header-delco py-2">
           <h6 class="mb-0"><i class="bi bi-person-fill"></i> Cliente</h6>
         </div>
         <div class="card-body">
@@ -387,7 +341,7 @@
 
       <!-- MANTENIMIENTO: Equipo / Empalme -->
       <div class="card shadow-sm mb-4 delco-panel-card">
-        <div class="card-header bg-dark text-white py-2">
+        <div class="card-header card-header-delco py-2">
           <h6 class="mb-0"><i class="bi bi-cpu"></i> Equipo y Empalme</h6>
         </div>
         <div class="card-body">
@@ -420,7 +374,7 @@
 
       <!-- MANTENIMIENTO: Diagnóstico / Trabajo -->
       <div class="card shadow-sm mb-4 delco-panel-card">
-        <div class="card-header bg-secondary text-white py-2">
+        <div class="card-header card-header-delco py-2">
           <h6 class="mb-0"><i class="bi bi-clipboard2-pulse"></i> Diagnóstico y Trabajo</h6>
         </div>
         <div class="card-body">
@@ -438,18 +392,14 @@
             <dt class="col-sm-5">Consumo no registrado</dt>
             <dd class="col-sm-7">{{ d.cliente_consumo_no_registrado|default:"—" }}</dd>
             <dt class="col-sm-5">Fecha de la visita</dt>
-            <dd class="col-sm-7">{{ d.fecha_trabajo|default:"—" }}</dd>
-            {% if d.location %}
-            <dt class="col-sm-5">Ubicación</dt>
-            <dd class="col-sm-7"><span class="text-break">{{ d.location }}</span></dd>
-            {% endif %}
+            <dd class="col-sm-7">{{ informe_fecha_trabajo|default:"—" }}</dd>
           </dl>
         </div>
       </div>
 
       <!-- MANTENIMIENTO: Telemetría -->
       <div class="card shadow-sm mb-4 delco-panel-card">
-        <div class="card-header bg-success text-white py-2">
+        <div class="card-header card-header-delco py-2">
           <h6 class="mb-0"><i class="bi bi-router"></i> Telemetría</h6>
         </div>
         <div class="card-body">
@@ -599,10 +549,7 @@
                 <li class="list-group-item d-flex justify-content-between"><span>Con o sin SIM</span><strong>{{ d.con_sim|default:"—" }}</strong></li>
                 <li class="list-group-item d-flex justify-content-between"><span>Tipo de incidencia</span><strong>{{ d.tipo_incidencia|default:"—" }}</strong></li>
                 <li class="list-group-item d-flex justify-content-between"><span>Tipo telemetría</span><strong>{{ d.tipo_telemetria|default:"—" }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Fecha</span><strong>{{ d.fecha_trabajo|default:"—" }}</strong></li>
-                {% if d.location %}
-                <li class="list-group-item"><span class="fw-semibold">Ubicación:</span> <span class="text-break">{{ d.location }}</span></li>
-                {% endif %}
+                <li class="list-group-item d-flex justify-content-between"><span>Fecha</span><strong>{{ informe_fecha_trabajo|default:"—" }}</strong></li>
               </ul>
             </div>
           </div>
@@ -650,62 +597,89 @@
 
       <!-- Vista genérica para otros formularios (Mantenimiento, Registro Medidores, etc.) -->
 
-      <!-- Datos del cliente -->
+      {% if d.cliente_codigo or d.cliente_nombre or d.cliente_direccion or d.cliente_comuna %}
       <div class="card shadow-sm mb-4 delco-panel-card">
-        <div class="card-header bg-primary text-white py-2">
+        <div class="card-header card-header-delco py-2">
           <h6 class="mb-0"><i class="bi bi-person-fill"></i> Cliente</h6>
         </div>
         <div class="card-body">
           <dl class="row mb-0">
+            {% if d.cliente_codigo %}
             <dt class="col-sm-4">Código</dt>
-            <dd class="col-sm-8">{{ d.cliente_codigo|default:"—" }}</dd>
+            <dd class="col-sm-8">{{ d.cliente_codigo }}</dd>
+            {% endif %}
+            {% if d.cliente_nombre %}
             <dt class="col-sm-4">Nombre</dt>
-            <dd class="col-sm-8">{{ d.cliente_nombre|default:"—" }}</dd>
+            <dd class="col-sm-8">{{ d.cliente_nombre }}</dd>
+            {% endif %}
+            {% if d.cliente_direccion %}
             <dt class="col-sm-4">Dirección</dt>
-            <dd class="col-sm-8">{{ d.cliente_direccion|default:"—" }}</dd>
+            <dd class="col-sm-8">{{ d.cliente_direccion }}</dd>
+            {% endif %}
+            {% if d.cliente_comuna %}
             <dt class="col-sm-4">Comuna</dt>
-            <dd class="col-sm-8">{{ d.cliente_comuna|default:"—" }}</dd>
+            <dd class="col-sm-8">{{ d.cliente_comuna }}</dd>
+            {% endif %}
           </dl>
         </div>
       </div>
+      {% endif %}
 
-      <!-- Datos del trabajo -->
+      {% if d.actividad or d.trabajo or d.empresa or d.con_sim or d.tipo_telemetria or informe_fecha_trabajo %}
       <div class="card shadow-sm mb-4 delco-panel-card">
-        <div class="card-header bg-secondary text-white py-2">
+        <div class="card-header card-header-delco py-2">
           <h6 class="mb-0"><i class="bi bi-tools"></i> Trabajo</h6>
         </div>
         <div class="card-body">
           <dl class="row mb-0">
+            {% if d.actividad %}
             <dt class="col-sm-4">Actividad</dt>
-            <dd class="col-sm-8">{{ d.actividad|default:"—" }}</dd>
+            <dd class="col-sm-8">{{ d.actividad }}</dd>
+            {% endif %}
+            {% if d.trabajo %}
             <dt class="col-sm-4">Trabajo</dt>
-            <dd class="col-sm-8">{{ d.trabajo|default:"—" }}</dd>
+            <dd class="col-sm-8">{{ d.trabajo }}</dd>
+            {% endif %}
+            {% if d.empresa %}
             <dt class="col-sm-4">Empresa</dt>
-            <dd class="col-sm-8">{{ d.empresa|default:"—" }}</dd>
+            <dd class="col-sm-8">{{ d.empresa }}</dd>
+            {% endif %}
+            {% if d.con_sim %}
             <dt class="col-sm-4">Con SIM</dt>
-            <dd class="col-sm-8">{{ d.con_sim|default:"—" }}</dd>
+            <dd class="col-sm-8">{{ d.con_sim }}</dd>
+            {% endif %}
+            {% if d.tipo_telemetria %}
             <dt class="col-sm-4">Tipo telemetría</dt>
-            <dd class="col-sm-8">{{ d.tipo_telemetria|default:"—" }}</dd>
+            <dd class="col-sm-8">{{ d.tipo_telemetria }}</dd>
+            {% endif %}
+            {% if informe_fecha_trabajo %}
             <dt class="col-sm-4">Fecha trabajo</dt>
-            <dd class="col-sm-8">{{ d.fecha_trabajo|default:"—" }}</dd>
+            <dd class="col-sm-8">{{ informe_fecha_trabajo }}</dd>
+            {% endif %}
           </dl>
         </div>
       </div>
+      {% endif %}
 
-      <!-- Técnicos -->
+      {% if d.tecnico_responsable or d.tecnico_asistente %}
       <div class="card shadow-sm mb-4 delco-panel-card">
         <div class="card-header delco-card-header-info py-2">
           <h6 class="mb-0"><i class="bi bi-person-badge"></i> Técnicos</h6>
         </div>
         <div class="card-body">
           <dl class="row mb-0">
+            {% if d.tecnico_responsable %}
             <dt class="col-sm-4">Responsable</dt>
-            <dd class="col-sm-8">{{ d.tecnico_responsable|default:"—" }}</dd>
+            <dd class="col-sm-8">{{ d.tecnico_responsable }}</dd>
+            {% endif %}
+            {% if d.tecnico_asistente %}
             <dt class="col-sm-4">Asistente</dt>
-            <dd class="col-sm-8">{{ d.tecnico_asistente|default:"—" }}</dd>
+            <dd class="col-sm-8">{{ d.tecnico_asistente }}</dd>
+            {% endif %}
           </dl>
         </div>
       </div>
+      {% endif %}
 
       {% if d.observacion %}
       <div class="card shadow-sm mb-4 delco-panel-card">
@@ -721,39 +695,54 @@
     {% endif %}
 
     </div>
+  </div>
 
-    <!-- Columna derecha: metadata y JSON -->
-    <div class="col-lg-5">
+  {% if respuestas_formulario %}
+  <div class="card shadow-sm mb-4 delco-panel-card" id="detalle-registrado">
+    <div class="card-header card-header-delco py-2">
+      <h6 class="mb-0"><i class="bi bi-ui-checks"></i> Detalle de lo registrado</h6>
+    </div>
+    <div class="card-body">
+      {% include "integraciones/_moreapp_respuestas.html" with campos=respuestas_formulario %}
+    </div>
+  </div>
+  {% endif %}
 
-      <!-- Metadata de sincronización -->
-      <div class="card shadow-sm mb-4 delco-panel-card">
-        <div class="card-header delco-card-header-muted py-2">
-          <h6 class="mb-0"><i class="bi bi-info-circle"></i> Metadata</h6>
-        </div>
+  <div class="row g-4">
+    <div class="col-12">
+
+      <details class="card shadow-sm mb-4 delco-panel-card">
+        <summary class="card-header delco-card-header-muted py-2">
+          <span><i class="bi bi-info-circle"></i> Datos del registro</span>
+        </summary>
         <div class="card-body">
           <dl class="row mb-0 small">
-            <dt class="col-sm-5">Correlativo</dt>
-            <dd class="col-sm-7">{{ registro.numero_correlativo|default:"—" }}</dd>
-            <dt class="col-sm-5">Formulario</dt>
-            <dd class="col-sm-7">{{ registro.nombre_formulario|default:"—" }}</dd>
-            <dt class="col-sm-5">Recibido</dt>
-            <dd class="col-sm-7">{{ registro.fecha_recepcion|date:"d/m/Y H:i" }}</dd>
-            <dt class="col-sm-5">Procesado</dt>
-            <dd class="col-sm-7">{{ registro.fecha_procesamiento|date:"d/m/Y H:i"|default:"—" }}</dd>
-            <dt class="col-sm-5">Ruta carpeta</dt>
-            <dd class="col-sm-7 text-break"><code class="small">{{ registro.ruta_carpeta|default:"—" }}</code></dd>
+            <dt class="col-sm-5 col-lg-3">Número</dt>
+            <dd class="col-sm-7 col-lg-9">{{ registro.numero_correlativo|default:"—" }}</dd>
+            <dt class="col-sm-5 col-lg-3">Formulario</dt>
+            <dd class="col-sm-7 col-lg-9">{{ registro.nombre_formulario|default:"—" }}</dd>
+            <dt class="col-sm-5 col-lg-3">Llegó</dt>
+            <dd class="col-sm-7 col-lg-9">{{ registro.fecha_recepcion|date:"d/m/Y" }}</dd>
+            <dt class="col-sm-5 col-lg-3">Procesado</dt>
+            <dd class="col-sm-7 col-lg-9">{{ registro.fecha_procesamiento|date:"d/m/Y"|default:"—" }}</dd>
             {% if registro.orden %}
-            <dt class="col-sm-5">OT vinculada</dt>
-            <dd class="col-sm-7"><a href="{% url 'orden_detalle' registro.orden.id %}">OT #{{ registro.orden.id }}</a></dd>
+            <dt class="col-sm-5 col-lg-3">Orden de trabajo</dt>
+            <dd class="col-sm-7 col-lg-9"><a href="{% url 'orden_detalle' registro.orden.id %}">OT #{{ registro.orden.id }}</a></dd>
             {% endif %}
           </dl>
+          {% if registro.ruta_carpeta %}
+          <details class="mt-2">
+            <summary class="small text-muted">Carpeta de archivos</summary>
+            <code class="small text-break">{{ registro.ruta_carpeta }}</code>
+          </details>
+          {% endif %}
         </div>
-      </div>
+      </details>
 
       <!-- Payload JSON raw -->
       <div class="card shadow-sm mb-4 delco-panel-card">
         <div class="card-header delco-card-header-muted py-2 d-flex justify-content-between align-items-center">
-          <h6 class="mb-0"><i class="bi bi-code-slash"></i> JSON recibido</h6>
+          <h6 class="mb-0"><i class="bi bi-code-slash"></i> Datos técnicos del envío</h6>
           <button class="btn btn-xs btn-outline-secondary btn-sm py-0 px-2"
                   type="button" data-bs-toggle="collapse" data-bs-target="#collapseJson">
             Ver / Ocultar
@@ -762,7 +751,7 @@
         <div class="collapse" id="collapseJson">
           <div class="card-body p-0">
             <pre class="mb-0 p-3 bg-dark text-success rounded-bottom"
-                 style="max-height:400px;overflow-y:auto;font-size:0.75rem">{{ registro.datos_recibidos|stringformat:"s" }}</pre>
+                 style="max-height:400px;overflow-y:auto;font-size:0.75rem">{{ registro.datos_recibidos|pprint }}</pre>
           </div>
         </div>
       </div>
@@ -902,6 +891,32 @@
 
     </div>
   </div>
+
+  {% if moreapp_geo or informe_geo_campos %}
+  <div class="card shadow-sm mb-4 delco-panel-card" id="ubicacion-trabajo">
+    <div class="card-header delco-card-header-muted py-2">
+      <h6 class="mb-0"><i class="bi bi-geo-alt"></i> Ubicación del trabajo</h6>
+    </div>
+    <div class="card-body">
+      {% if moreapp_geo.formatted %}
+      <p class="mb-2 text-break">{{ moreapp_geo.formatted }}</p>
+      {% elif informe_geo_campos %}
+        {% for campo in informe_geo_campos %}
+        <p class="mb-2 text-break">{{ campo.text|linebreaksbr }}</p>
+        {% endfor %}
+      {% endif %}
+      {% if moreapp_geo.maps_url %}
+      <a href="{{ moreapp_geo.maps_url }}" target="_blank" rel="noopener">Ver en el mapa</a>
+      {% endif %}
+      {% if moreapp_geo.latitude is not None and moreapp_geo.longitude is not None %}
+      <details class="mt-2">
+        <summary class="small text-muted">Coordenadas</summary>
+        <div class="small text-muted">Latitud {{ moreapp_geo.latitude }} · Longitud {{ moreapp_geo.longitude }}</div>
+      </details>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
 
   <!-- Botón volver -->
   <a href="{% url 'reportes_moreapp_list' %}" class="btn btn-outline-secondary">

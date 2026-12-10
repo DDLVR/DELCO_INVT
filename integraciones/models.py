@@ -55,6 +55,31 @@ class MoreAppFormularioAsignado(models.Model):
         return "%s · %s" % (self.usuario_id, self.form_name or self.form_id)
 
 
+class MoreAppFormularioValidacion(models.Model):
+    """Formulario que el administrador deja dentro de la validación de informes."""
+
+    form_id = models.CharField(max_length=80, unique=True)
+    form_name = models.CharField(max_length=255, blank=True)
+    activo = models.BooleanField(default=True)
+    roles_validan = models.CharField(max_length=120, blank=True, default="")
+    actualizado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="moreapp_formularios_validacion_actualizados",
+    )
+    fecha_actualizacion = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Formulario MoreApp en validación"
+        verbose_name_plural = "Formularios MoreApp en validación"
+        ordering = ["form_name", "form_id"]
+
+    def __str__(self):
+        return self.form_name or self.form_id
+
+
 class MoreAppFuenteInterna(models.Model):
     """Data source de MoreApp elegida para copiarse a la intranet. El resto no se guarda."""
 

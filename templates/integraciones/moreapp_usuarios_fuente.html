@@ -66,7 +66,7 @@
         </div>
       </div>
       <div class="delco-filtro-activos js-filtro-activos">
-        {% if query %}<a class="delco-filtro-chip" href="?{% url_sin 'query' %}"><span class="delco-filtro-chip-tipo">Buscar</span><span>{{ query }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
+        {% if query %}{% filtro_chip "Buscar" "query" %}{{ query }}{% endfiltro_chip %}{% endif %}
         {% if tiene_filtros %}<a class="delco-filtro-limpiar" href="{% url request.resolver_match.url_name %}">Quitar filtros</a>{% endif %}
       </div>
     </div>

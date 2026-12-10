@@ -19,10 +19,11 @@
         <div>
             <div class="fw-semibold mb-1">
                 <i class="bi bi-clipboard-check me-1"></i>
-                Hay {{ moreapp_aviso.por_revisar }} informe(s) MoreApp por validar
+                Faltan {{ moreapp_aviso.por_revisar }} informe(s) MoreApp por validar
             </div>
             <div class="small mb-0">
                 Llegaron de terreno y esperan confirmación de un administrativo.
+                {% if moreapp_aviso.nuevos %}Nuevos desde tu última revisión: <strong>{{ moreapp_aviso.nuevos }}</strong>.{% endif %}
                 {% if moreapp_aviso.advertencias %}Con advertencia: <strong>{{ moreapp_aviso.advertencias }}</strong>.{% endif %}
             </div>
         </div>

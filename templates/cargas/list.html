@@ -110,12 +110,12 @@
       </div>
     </div>
     <div class="delco-filtro-activos js-filtro-activos">
-      {% if vista %}<a class="delco-filtro-chip" href="?{% url_sin 'vista' %}"><span class="delco-filtro-chip-tipo">Vista</span><span>{% if vista == 'abiertas' %}Abiertas{% elif vista == 'mias' %}Mías{% elif vista == 'sin_asignar' %}Sin asignar{% else %}{{ vista }}{% endif %}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-      {% if q %}<a class="delco-filtro-chip" href="?{% url_sin 'q' %}"><span class="delco-filtro-chip-tipo">Buscar</span><span>{{ q }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-      {% if proyecto_filtro %}<a class="delco-filtro-chip" href="?{% url_sin 'proyecto' %}"><span class="delco-filtro-chip-tipo">Proyecto</span><span>{{ proyecto_filtro }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-      {% if estado_filtro %}<a class="delco-filtro-chip" href="?{% url_sin 'estado' %}"><span class="delco-filtro-chip-tipo">Estado</span><span>{% for codigo, nombre in estados %}{% if codigo == estado_filtro %}{{ nombre }}{% endif %}{% endfor %}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-      {% if tipo_filtro %}<a class="delco-filtro-chip" href="?{% url_sin 'tipo' %}"><span class="delco-filtro-chip-tipo">Tipo</span><span>{% for codigo, nombre in tipos %}{% if codigo == tipo_filtro %}{{ nombre }}{% endif %}{% endfor %}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-      {% if asignado_filtro %}<a class="delco-filtro-chip" href="?{% url_sin 'asignado' %}"><span class="delco-filtro-chip-tipo">Asignado</span><span>{% if asignado_filtro == '0' %}Sin asignar{% else %}{% for u in administrativos %}{% if asignado_filtro == u.id|stringformat:'s' %}{{ u.nombre_interno }}{% endif %}{% endfor %}{% endif %}</span><i class="bi bi-x-lg"></i></a>{% endif %}
+      {% if vista %}{% filtro_chip "Vista" "vista" %}{% if vista == 'abiertas' %}Abiertas{% elif vista == 'mias' %}Mías{% elif vista == 'sin_asignar' %}Sin asignar{% else %}{{ vista }}{% endif %}{% endfiltro_chip %}{% endif %}
+      {% if q %}{% filtro_chip "Buscar" "q" %}{{ q }}{% endfiltro_chip %}{% endif %}
+      {% if proyecto_filtro %}{% filtro_chip "Proyecto" "proyecto" %}{{ proyecto_filtro }}{% endfiltro_chip %}{% endif %}
+      {% if estado_filtro %}{% filtro_chip "Estado" "estado" %}{% for codigo, nombre in estados %}{% if codigo == estado_filtro %}{{ nombre }}{% endif %}{% endfor %}{% endfiltro_chip %}{% endif %}
+      {% if tipo_filtro %}{% filtro_chip "Tipo" "tipo" %}{% for codigo, nombre in tipos %}{% if codigo == tipo_filtro %}{{ nombre }}{% endif %}{% endfor %}{% endfiltro_chip %}{% endif %}
+      {% if asignado_filtro %}{% filtro_chip "Asignado" "asignado" %}{% if asignado_filtro == '0' %}Sin asignar{% else %}{% for u in administrativos %}{% if asignado_filtro == u.id|stringformat:'s' %}{{ u.nombre_interno }}{% endif %}{% endfor %}{% endif %}{% endfiltro_chip %}{% endif %}
       {% if vista or q or proyecto_filtro or estado_filtro or tipo_filtro or asignado_filtro %}
       <a class="delco-filtro-limpiar" href="?{% url_sin 'vista' 'q' 'proyecto' 'estado' 'tipo' 'asignado' %}">Quitar filtros</a>
       {% endif %}

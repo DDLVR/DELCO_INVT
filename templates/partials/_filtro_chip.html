@@ -1,0 +1,5 @@
+<a class="delco-filtro-chip"{% if parcial %} data-delco-partial="1"{% endif %} href="?{{ quitar }}" title="Quitar este filtro">
+  <span class="delco-filtro-chip-tipo">{{ titulo }}</span>
+  <span>{{ valor|safe }}</span>
+  <i class="bi bi-x-lg" aria-hidden="true"></i>
+</a>

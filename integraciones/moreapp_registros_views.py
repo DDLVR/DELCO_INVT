@@ -446,6 +446,11 @@ def _cliente_numero(data: Dict[str, Any]) -> str:
 
 
 def _tecnico_desde_data(data: Dict[str, Any]) -> str:
+    from integraciones.reader import nombre_tecnico_responsable_payload
+
+    hallado = nombre_tecnico_responsable_payload(data)
+    if hallado:
+        return hallado
     return _value_by_keys(data, _is_tecnico_key)
 
 

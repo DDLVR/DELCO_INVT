@@ -170,15 +170,15 @@
         </div>
       </div>
       <div class="delco-filtro-activos js-filtro-activos">
-        {% if cola_filtro %}<a class="delco-filtro-chip" href="?{% url_sin 'cola' %}"><span class="delco-filtro-chip-tipo">Cola</span><span>{{ cola_filtro }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-        {% if estado_filtro %}<a class="delco-filtro-chip" href="?{% url_sin 'estado' %}"><span class="delco-filtro-chip-tipo">Estado</span><span>{% for c, n in estados %}{% if c == estado_filtro %}{{ n }}{% endif %}{% endfor %}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-        {% if tipo_filtro %}<a class="delco-filtro-chip" href="?{% url_sin 'tipo_trabajo' %}"><span class="delco-filtro-chip-tipo">Tipo</span><span>{% for c, n in tipos_trabajo %}{% if c == tipo_filtro %}{{ n }}{% endif %}{% endfor %}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-        {% if tecnico_filtro %}<a class="delco-filtro-chip" href="?{% url_sin 'tecnico' %}"><span class="delco-filtro-chip-tipo">Técnico</span><span>{{ tecnico_filtro_label|default:tecnico_filtro }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-        {% if cliente_filtro %}<a class="delco-filtro-chip" href="?{% url_sin 'cliente' %}"><span class="delco-filtro-chip-tipo">Cliente</span><span>{{ cliente_filtro_label|default:cliente_filtro }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-        {% if proyecto_filtro %}<a class="delco-filtro-chip" href="?{% url_sin 'proyecto_carga' %}"><span class="delco-filtro-chip-tipo">Proyecto</span><span>{{ proyecto_filtro }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-        {% if buscar %}<a class="delco-filtro-chip" href="?{% url_sin 'buscar' %}"><span class="delco-filtro-chip-tipo">Buscar</span><span>{{ buscar }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-        {% if orden_filtro and orden_filtro != 'id' %}<a class="delco-filtro-chip" href="?{% url_sin 'orden' %}"><span class="delco-filtro-chip-tipo">Orden</span><span>{{ orden_filtro }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-        {% if orden_dir == 'desc' %}<a class="delco-filtro-chip" href="?{% url_sin 'dir' %}"><span class="delco-filtro-chip-tipo">Dirección</span><span>Descendente</span><i class="bi bi-x-lg"></i></a>{% endif %}
+        {% if cola_filtro %}{% filtro_chip "Cola" "cola" %}{{ cola_filtro }}{% endfiltro_chip %}{% endif %}
+        {% if estado_filtro %}{% filtro_chip "Estado" "estado" %}{% for c, n in estados %}{% if c == estado_filtro %}{{ n }}{% endif %}{% endfor %}{% endfiltro_chip %}{% endif %}
+        {% if tipo_filtro %}{% filtro_chip "Tipo" "tipo_trabajo" %}{% for c, n in tipos_trabajo %}{% if c == tipo_filtro %}{{ n }}{% endif %}{% endfor %}{% endfiltro_chip %}{% endif %}
+        {% if tecnico_filtro %}{% filtro_chip "Técnico" "tecnico" %}{{ tecnico_filtro_label|default:tecnico_filtro }}{% endfiltro_chip %}{% endif %}
+        {% if cliente_filtro %}{% filtro_chip "Cliente" "cliente" %}{{ cliente_filtro_label|default:cliente_filtro }}{% endfiltro_chip %}{% endif %}
+        {% if proyecto_filtro %}{% filtro_chip "Proyecto" "proyecto_carga" %}{{ proyecto_filtro }}{% endfiltro_chip %}{% endif %}
+        {% if buscar %}{% filtro_chip "Buscar" "buscar" %}{{ buscar }}{% endfiltro_chip %}{% endif %}
+        {% if orden_filtro and orden_filtro != 'id' %}{% filtro_chip "Orden" "orden" %}{{ orden_filtro }}{% endfiltro_chip %}{% endif %}
+        {% if orden_dir == 'desc' %}{% filtro_chip "Dirección" "dir" %}Descendente{% endfiltro_chip %}{% endif %}
         {% if cola_filtro or estado_filtro or tipo_filtro or tecnico_filtro or cliente_filtro or proyecto_filtro or buscar or orden_dir == 'desc' or orden_filtro and orden_filtro != 'id' %}
         <a class="delco-filtro-limpiar" href="?{% url_sin 'cola' 'estado' 'tipo_trabajo' 'tecnico' 'cliente' 'proyecto_carga' 'buscar' 'orden' 'dir' %}">Quitar filtros</a>
         {% endif %}

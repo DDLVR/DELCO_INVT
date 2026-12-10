@@ -35,6 +35,62 @@
       tipo.appendChild(opt);
     });
 
+    function permitirEscribir(panel) {
+      if (!panel || panel.querySelector("[data-filtro-escrito]")) return;
+      if (panel.querySelector(".delco-ac")) return;
+      var controles = panel.querySelectorAll("select, input, textarea");
+      if (controles.length !== 1 || controles[0].tagName !== "SELECT") return;
+      var select = controles[0];
+      var listaId = "lista-filtro-" + Math.random().toString(36).slice(2);
+      var dl = document.createElement("datalist");
+      dl.id = listaId;
+      var opciones = [];
+      Array.prototype.forEach.call(select.options, function (opcion) {
+        if (!opcion.value) return;
+        var item = document.createElement("option");
+        item.value = (opcion.textContent || opcion.value).trim();
+        dl.appendChild(item);
+        opciones.push({
+          value: opcion.value,
+          label: (opcion.textContent || opcion.value).trim()
+        });
+      });
+      var input = document.createElement("input");
+      input.type = "text";
+      input.className = "form-control form-control-sm";
+      input.setAttribute("list", listaId);
+      input.setAttribute("data-filtro-valor", "");
+      input.setAttribute("data-filtro-escrito", "1");
+      input.setAttribute("autocomplete", "off");
+      input.placeholder = "Elige o escribe";
+      input.setAttribute("aria-label", select.getAttribute("aria-label") || "Filtro");
+      input._delcoOpciones = opciones;
+      select.classList.add("d-none");
+      select.setAttribute("aria-hidden", "true");
+      panel.appendChild(input);
+      panel.appendChild(dl);
+    }
+
+    root.querySelectorAll("[data-filtro-panel]").forEach(permitirEscribir);
+
+    function valorEscrito(input, texto) {
+      var opciones = input && input._delcoOpciones;
+      if (!opciones || !opciones.length) return texto;
+      var needle = texto.toLocaleLowerCase();
+      var exactas = opciones.filter(function (opcion) {
+        return opcion.value && (
+          opcion.label.toLocaleLowerCase() === needle
+          || String(opcion.value).toLocaleLowerCase() === needle
+        );
+      });
+      if (exactas.length) return exactas[0].value;
+      var parciales = opciones.filter(function (opcion) {
+        return opcion.value && opcion.label.toLocaleLowerCase().indexOf(needle) !== -1;
+      });
+      if (parciales.length === 1) return parciales[0].value;
+      return texto;
+    }
+
     function panelActual() {
       return root.querySelector('[data-filtro-panel="' + tipo.value + '"]');
     }
@@ -75,9 +131,30 @@
       if (hasta) hasta.value = "";
     }
 
+    function paginaDe(url) {
+      try {
+        return new URL(url, window.location.href).searchParams.get("page") || "1";
+      } catch (e) {
+        return "1";
+      }
+    }
+
+    function volverArriba() {
+      var main = document.getElementById("delcoMainContent");
+      if (main) {
+        var previo = main.style.scrollBehavior;
+        main.style.scrollBehavior = "auto";
+        main.scrollTop = 0;
+        main.style.scrollBehavior = previo;
+      }
+      if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
+      window.scrollTo(0, 0);
+    }
+
     function aplicar(url, opts) {
       opts = opts || {};
       var destino = new URL(url, window.location.href);
+      var cambioPagina = paginaDe(destino.href) !== paginaDe(window.location.href);
       if (root.getAttribute("data-navegacion") === "pagina" || destino.pathname !== window.location.pathname) {
         window.location.assign(destino.href);
         return;
@@ -120,6 +197,10 @@
             window.history.pushState({ delcoFiltro: 1 }, "", destino.pathname + destino.search);
           }
           if (opts.limpiar) limpiar();
+          if (cambioPagina) {
+            volverArriba();
+            window.requestAnimationFrame(volverArriba);
+          }
         })
         .catch(function (err) {
           if (err && err.name === "AbortError") return;
@@ -133,6 +214,13 @@
           btn.disabled = false;
         });
     }
+
+    btn.addEventListener("mousedown", function () {
+      root.querySelectorAll(".delco-ac-results").forEach(function (box) {
+        box.classList.add("d-none");
+        box.hidden = true;
+      });
+    });
 
     btn.addEventListener("click", function () {
       var box = panelActual();
@@ -174,6 +262,7 @@
         var input = box.querySelector("[data-filtro-valor]") || box.querySelector("select, input, textarea");
         var valor = input ? String(input.value || "").trim() : "";
         if (!valor) return;
+        valor = valorEscrito(input, valor);
         params.set(box.getAttribute("data-filtro-param") || tipo.value, valor);
       }
       (box.getAttribute("data-filtro-borra") || "").split(",").forEach(function (clave) {

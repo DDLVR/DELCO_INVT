@@ -24,7 +24,7 @@
             <div class="dropdown me-2" id="delcoNotif" data-url-list="{{ moreapp_notif_url }}" data-url-leer="{{ moreapp_notif_leer_url|default:'' }}">
               <button type="button" class="btn btn-sm btn-outline-light position-relative" id="delcoNotifToggle" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" title="Notificaciones" aria-label="Notificaciones">
                 <i class="bi bi-bell-fill" id="delcoNotifIcon"></i>
-                <span class="delco-notif-badge{% if not moreapp_aviso.tareas_alertas %} d-none{% endif %}" id="delcoNotifBadge">{{ moreapp_aviso.tareas_alertas|default:0 }}</span>
+                <span class="delco-notif-badge{% if not moreapp_aviso.tareas_alertas and not moreapp_aviso.por_revisar %} d-none{% endif %}" id="delcoNotifBadge">{{ moreapp_aviso.tareas_alertas|add:moreapp_aviso.por_revisar|default:0 }}</span>
               </button>
               <div class="dropdown-menu dropdown-menu-end delco-notif-menu p-0" aria-labelledby="delcoNotifToggle">
                 <div class="delco-notif-head">
@@ -214,7 +214,7 @@ document.getElementById('guardarPerfil').addEventListener('click', function(e) {
     }
     listEl.innerHTML = items.map(function (item) {
       var unread = item.leida ? '' : ' is-unread';
-      var icon = item.tipo === 'COMPLETADO' ? 'bi-check2-circle text-success' : 'bi-send text-primary';
+      var icon = item.tipo === 'COMPLETADO' ? 'bi-check2-circle text-success' : (item.tipo === 'VALIDACION' ? 'bi-clipboard-check text-primary' : 'bi-send text-primary');
       var href = item.url || '#';
       return (
         '<a class="delco-notif-item' + unread + '" href="' + escapeHtml(href) + '" data-id="' + escapeHtml(item.id) + '">' +
@@ -236,7 +236,7 @@ document.getElementById('guardarPerfil').addEventListener('click', function(e) {
       .then(function (data) {
         if (!data || !data.ok) return;
         loaded = true;
-        pintarBadge(data.tareas_alertas);
+        pintarBadge(data.avisos_total != null ? data.avisos_total : data.tareas_alertas);
         pintarLista(data.items || []);
       })
       .catch(function () {
@@ -259,7 +259,7 @@ document.getElementById('guardarPerfil').addEventListener('click', function(e) {
       body: JSON.stringify(payload || {})
     }).then(function (resp) { return resp.json(); }).then(function (data) {
       if (!data || !data.ok) return data;
-      pintarBadge(data.tareas_alertas);
+      pintarBadge(data.avisos_total != null ? data.avisos_total : data.tareas_alertas);
       pintarLista(data.items || []);
       return data;
     });
@@ -276,7 +276,7 @@ document.getElementById('guardarPerfil').addEventListener('click', function(e) {
       var item = ev.target.closest('.delco-notif-item');
       if (!item) return;
       var id = item.getAttribute('data-id');
-      if (!id || item.classList.contains('is-unread') === false) return;
+      if (!id || !/^\d+$/.test(id) || item.classList.contains('is-unread') === false) return;
       marcar({ id: id });
     });
   }

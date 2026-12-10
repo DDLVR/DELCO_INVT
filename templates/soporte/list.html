@@ -55,9 +55,9 @@
       </div>
     </div>
     <div class="delco-filtro-activos js-filtro-activos">
-      {% if q %}<a class="delco-filtro-chip" href="?{% url_sin 'q' %}"><span class="delco-filtro-chip-tipo">Buscar</span><span>{{ q }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-      {% if estado_filtro %}<a class="delco-filtro-chip" href="?{% url_sin 'estado' %}"><span class="delco-filtro-chip-tipo">Estado</span><span>{% for codigo, nombre in estados %}{% if codigo == estado_filtro %}{{ nombre }}{% endif %}{% endfor %}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-      {% if prioridad_filtro %}<a class="delco-filtro-chip" href="?{% url_sin 'prioridad' %}"><span class="delco-filtro-chip-tipo">Prioridad</span><span>{% for codigo, nombre in prioridades %}{% if codigo == prioridad_filtro %}{{ nombre }}{% endif %}{% endfor %}</span><i class="bi bi-x-lg"></i></a>{% endif %}
+      {% if q %}{% filtro_chip "Buscar" "q" %}{{ q }}{% endfiltro_chip %}{% endif %}
+      {% if estado_filtro %}{% filtro_chip "Estado" "estado" %}{% for codigo, nombre in estados %}{% if codigo == estado_filtro %}{{ nombre }}{% endif %}{% endfor %}{% endfiltro_chip %}{% endif %}
+      {% if prioridad_filtro %}{% filtro_chip "Prioridad" "prioridad" %}{% for codigo, nombre in prioridades %}{% if codigo == prioridad_filtro %}{{ nombre }}{% endif %}{% endfor %}{% endfiltro_chip %}{% endif %}
       {% if q or estado_filtro or prioridad_filtro %}<a class="delco-filtro-limpiar" href="?{% url_sin 'q' 'estado' 'prioridad' %}">Quitar filtros</a>{% endif %}
     </div>
   </div>

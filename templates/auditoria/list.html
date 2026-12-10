@@ -52,23 +52,13 @@
               </div>
               <div class="delco-filtro-activos js-filtro-activos">
                 {% if entity %}
-                <a class="delco-filtro-chip" data-delco-partial="1" href="?{% url_sin 'entity' %}">
-                  <span class="delco-filtro-chip-tipo">Entidad</span>
-                  <span>{% for op in entidades_opciones %}{% if op.codigo == entity %}{{ op.label }}{% endif %}{% endfor %}</span>
-                  <i class="bi bi-x-lg" aria-hidden="true"></i>
-                </a>
+                {% filtro_chip "Entidad" "entity" parcial %}{% for op in entidades_opciones %}{% if op.codigo == entity %}{{ op.label }}{% endif %}{% endfor %}{% endfiltro_chip %}
                 {% endif %}
                 {% if action %}
-                <a class="delco-filtro-chip" data-delco-partial="1" href="?{% url_sin 'action' %}">
-                  <span class="delco-filtro-chip-tipo">Acción</span>
-                  <span>{% for op in acciones_opciones %}{% if op.codigo == action %}{{ op.label }}{% endif %}{% endfor %}</span>
-                  <i class="bi bi-x-lg" aria-hidden="true"></i>
-                </a>
+                {% filtro_chip "Acción" "action" parcial %}{% for op in acciones_opciones %}{% if op.codigo == action %}{{ op.label }}{% endif %}{% endfor %}{% endfiltro_chip %}
                 {% endif %}
                 {% if referencia %}
-                <a class="delco-filtro-chip" data-delco-partial="1" href="?{% url_sin 'referencia' %}">
-                  <span class="delco-filtro-chip-tipo">Referencia</span><span>{{ referencia }}</span><i class="bi bi-x-lg" aria-hidden="true"></i>
-                </a>
+                {% filtro_chip "Referencia" "referencia" parcial %}{{ referencia }}{% endfiltro_chip %}
                 {% endif %}
                 {% if entity or action or referencia %}
                 <a class="delco-filtro-limpiar" data-delco-partial="1" href="?{% url_sin 'entity' 'action' 'referencia' %}">Quitar filtros</a>

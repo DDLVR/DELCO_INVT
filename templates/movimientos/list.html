@@ -148,12 +148,12 @@
           </div>
         </div>
         <div class="delco-filtro-activos js-filtro-activos">
-          {% if tipo_filtro %}<a class="delco-filtro-chip" href="?{% url_sin 'tipo' %}"><span class="delco-filtro-chip-tipo">Tipo</span><span>{% for codigo, nombre in tipos_movimiento %}{% if codigo == tipo_filtro %}{{ nombre }}{% endif %}{% endfor %}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-          {% if fecha_desde or fecha_hasta %}<a class="delco-filtro-chip" href="?{% url_sin 'fecha_desde' 'fecha_hasta' %}"><span class="delco-filtro-chip-tipo">Fecha</span><span>{{ fecha_desde|default:"…" }} → {{ fecha_hasta|default:"…" }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-          {% if responsable_id %}<a class="delco-filtro-chip" href="?{% url_sin 'responsable' %}"><span class="delco-filtro-chip-tipo">Responsable</span><span>{% for resp in responsables %}{% if responsable_id|stringformat:"s" == resp.id|stringformat:"s" %}{{ resp.nombre_interno }}{% endif %}{% endfor %}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-          {% if origen_sistema %}<a class="delco-filtro-chip" href="?{% url_sin 'origen_sistema' %}"><span class="delco-filtro-chip-tipo">Origen</span><span>{% for codigo, nombre in origen_sistema_choices %}{% if codigo == origen_sistema %}{{ nombre }}{% endif %}{% endfor %}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-          {% if entidad_eliminada %}<a class="delco-filtro-chip" href="?{% url_sin 'entidad_eliminada' %}"><span class="delco-filtro-chip-tipo">Entidad</span><span>{% for codigo, nombre in entidades_eliminacion %}{% if codigo == entidad_eliminada %}{{ nombre }}{% endif %}{% endfor %}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-          {% if busqueda %}<a class="delco-filtro-chip" href="?{% url_sin 'q' %}"><span class="delco-filtro-chip-tipo">Buscar</span><span>{{ busqueda }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
+          {% if tipo_filtro %}{% filtro_chip "Tipo" "tipo" %}{% for codigo, nombre in tipos_movimiento %}{% if codigo == tipo_filtro %}{{ nombre }}{% endif %}{% endfor %}{% endfiltro_chip %}{% endif %}
+          {% if fecha_desde or fecha_hasta %}{% filtro_chip "Fecha" "fecha_desde,fecha_hasta" %}{{ fecha_desde|default:"…" }} → {{ fecha_hasta|default:"…" }}{% endfiltro_chip %}{% endif %}
+          {% if responsable_id %}{% filtro_chip "Responsable" "responsable" %}{% for resp in responsables %}{% if responsable_id|stringformat:"s" == resp.id|stringformat:"s" %}{{ resp.nombre_interno }}{% endif %}{% endfor %}{% endfiltro_chip %}{% endif %}
+          {% if origen_sistema %}{% filtro_chip "Origen" "origen_sistema" %}{% for codigo, nombre in origen_sistema_choices %}{% if codigo == origen_sistema %}{{ nombre }}{% endif %}{% endfor %}{% endfiltro_chip %}{% endif %}
+          {% if entidad_eliminada %}{% filtro_chip "Entidad" "entidad_eliminada" %}{% for codigo, nombre in entidades_eliminacion %}{% if codigo == entidad_eliminada %}{{ nombre }}{% endif %}{% endfor %}{% endfiltro_chip %}{% endif %}
+          {% if busqueda %}{% filtro_chip "Buscar" "q" %}{{ busqueda }}{% endfiltro_chip %}{% endif %}
           {% if tipo_filtro or fecha_desde or fecha_hasta or responsable_id or origen_sistema or entidad_eliminada or busqueda %}
           <a class="delco-filtro-limpiar" href="?{% url_sin 'tipo' 'fecha_desde' 'fecha_hasta' 'responsable' 'origen_sistema' 'entidad_eliminada' 'q' %}">Quitar filtros</a>
           {% endif %}

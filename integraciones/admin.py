@@ -4,6 +4,7 @@ from .models import (
     MoreAppCuentaTecnico,
     MoreAppFormularioAsignado,
     MoreAppFormularioOculto,
+    MoreAppFormularioValidacion,
     MoreAppFuenteFila,
     MoreAppFuenteInterna,
     MoreAppGrupoAlias,
@@ -27,6 +28,14 @@ class MoreAppFormularioAsignadoAdmin(admin.ModelAdmin):
     list_filter = ("usuario",)
     search_fields = ("form_id", "form_name")
     readonly_fields = ("fecha_asignacion",)
+
+
+@admin.register(MoreAppFormularioValidacion)
+class MoreAppFormularioValidacionAdmin(admin.ModelAdmin):
+    list_display = ("form_name", "form_id", "activo", "roles_validan", "actualizado_por", "fecha_actualizacion")
+    list_filter = ("activo",)
+    search_fields = ("form_id", "form_name")
+    readonly_fields = ("fecha_actualizacion",)
 
 
 @admin.register(MoreAppFuenteInterna)

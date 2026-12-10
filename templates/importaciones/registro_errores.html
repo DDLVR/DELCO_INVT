@@ -38,8 +38,8 @@
                     </div>
                 </div>
                 <div class="delco-filtro-activos js-filtro-activos">
-                    {% if q %}<a class="delco-filtro-chip" href="?{% url_sin 'q' %}"><span class="delco-filtro-chip-tipo">Buscar</span><span>{{ q }}</span><i class="bi bi-x-lg"></i></a>{% endif %}
-                    {% if seccion and seccion != 'todas' %}<a class="delco-filtro-chip" href="?{% url_sin 'seccion' %}"><span class="delco-filtro-chip-tipo">Sección</span><span>{% if seccion == 'importaciones' %}Importaciones Excel{% elif seccion == 'moreapp' %}Tareas MoreApp{% else %}{{ seccion }}{% endif %}</span><i class="bi bi-x-lg"></i></a>{% endif %}
+                    {% if q %}{% filtro_chip "Buscar" "q" %}{{ q }}{% endfiltro_chip %}{% endif %}
+                    {% if seccion and seccion != 'todas' %}{% filtro_chip "Sección" "seccion" %}{% if seccion == 'importaciones' %}Importaciones Excel{% elif seccion == 'moreapp' %}Tareas MoreApp{% else %}{{ seccion }}{% endif %}{% endfiltro_chip %}{% endif %}
                     {% if q or seccion == 'importaciones' or seccion == 'moreapp' %}<a class="delco-filtro-limpiar" href="{{ url_todas }}">Quitar filtros</a>{% endif %}
                 </div>
             </div>

@@ -290,6 +290,31 @@ class MoreAppApiIngestTests(TestCase):
 		self.assertEqual(datos['diagnostico'], 'MEDIDOR')
 		self.assertEqual(datos['tecnico_responsable'], 'Juan Perez')
 
+	def test_extractor_lee_tecnico_responsable_con_otro_nombre(self):
+		from integraciones.reader import _extraer_datos_normalizados
+
+		telemetria = _extraer_datos_normalizados({
+			'info': {'formName': 'Informe de telemetría Delco'},
+			'meta': {},
+			'data': {
+				'cliente': '3743532',
+				'Técnico_Responsable': {'nombre': 'SEBASTIÁN DÍAZ', 'id': '19'},
+				'Técnico_asistente': {'NOMBRES': 'OMAR FRANCISCO MORALES'},
+			},
+		})
+		self.assertEqual(telemetria['tecnico_responsable'], 'SEBASTIÁN DÍAZ')
+		self.assertEqual(telemetria['tecnico_asistente'], 'OMAR FRANCISCO MORALES')
+
+		wally = _extraer_datos_normalizados({
+			'info': {'formName': 'Wally descarga de datos'},
+			'meta': {},
+			'data': {
+				'tcnicoResponsable': {'id': '32', 'NOMBRES': 'VICTOR SOTO GUTIERREZ'},
+				'tcnicoAsistente': {'id': '8', 'NOMBRES': 'CAMILO SEPULVEDA'},
+			},
+		})
+		self.assertEqual(wally['tecnico_responsable'], 'VICTOR SOTO GUTIERREZ')
+
 	def test_extractor_location_texto_no_rompe_ingesta(self):
 		from integraciones.reader import _extraer_datos_normalizados
 

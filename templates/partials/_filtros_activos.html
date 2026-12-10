@@ -1,0 +1,10 @@
+{% comment %}
+Pastillas del formato común. Cada página arma filtros_activos con pastilla_filtro.
+El dibujo de cada pastilla sale de _filtro_chip.html.
+{% endcomment %}
+{% for filtro in filtros_activos %}
+{% include 'partials/_filtro_chip.html' with titulo=filtro.titulo valor=filtro.valor quitar=filtro.quitar parcial=filtros_parciales %}
+{% endfor %}
+{% if filtros_activos %}
+<a class="delco-filtro-limpiar"{% if filtros_parciales %} data-delco-partial="1"{% endif %} href="{% if filtros_limpiar_url %}{{ filtros_limpiar_url }}{% else %}?{{ query_sin_filtros }}{% endif %}">Quitar filtros</a>
+{% endif %}

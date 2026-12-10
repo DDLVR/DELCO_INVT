@@ -362,3 +362,49 @@ def url_sin(context, *claves):
     if request is None:
         return ""
     return quitar_de_consulta(request.GET, *claves)
+
+
+class FiltroChipNode(template.Node):
+    """Dibuja una pastilla con el formato común."""
+
+    def __init__(self, titulo, claves, nodelist, parcial=False):
+        self.titulo = titulo
+        self.claves = claves
+        self.nodelist = nodelist
+        self.parcial = parcial
+
+    def render(self, context):
+        from django.template.loader import render_to_string
+        from django.utils.safestring import mark_safe
+
+        from web.services.listado import quitar_de_consulta
+
+        request = context.get("request")
+        quitar = quitar_de_consulta(request.GET, *self.claves) if request is not None else ""
+        titulo = self.titulo.resolve(context)
+        return mark_safe(render_to_string("partials/_filtro_chip.html", {
+            "titulo": titulo,
+            "valor": self.nodelist.render(context).strip(),
+            "quitar": quitar,
+            "parcial": self.parcial,
+        }))
+
+
+@register.tag(name="filtro_chip")
+def filtro_chip(parser, token):
+    """Pastilla del formato común. Uso: {% filtro_chip "Buscar" "q" %}{{ q }}{% endfiltro_chip %}."""
+    bits = token.split_contents()
+    if len(bits) < 3:
+        raise template.TemplateSyntaxError("filtro_chip necesita el título y las claves")
+    titulo = parser.compile_filter(bits[1])
+    claves = []
+    parcial = False
+    for bit in bits[2:]:
+        if bit == "parcial":
+            parcial = True
+            continue
+        texto = bit[1:-1] if bit[:1] in "'\"" else bit
+        claves.extend(part.strip() for part in texto.split(",") if part.strip())
+    nodelist = parser.parse(("endfiltro_chip",))
+    parser.delete_first_token()
+    return FiltroChipNode(titulo, tuple(claves), nodelist, parcial)
