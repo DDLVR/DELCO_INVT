@@ -6897,7 +6897,9 @@ def reportes_moreapp_detalle(request, pk):
     )
 
     from web.validacion_asignacion import usuario_puede_validar_informe
+    from web.validacion_informes import fecha_envio_moreapp
 
+    registro.fecha_envio = fecha_envio_moreapp(registro)
     nombre_tecnico = _tecnico_visible_moreapp(registro)
     from integraciones.reader import nombre_tecnico_asistente_payload
     nombre_asistente = str((datos_procesados or {}).get('tecnico_asistente') or '').strip()

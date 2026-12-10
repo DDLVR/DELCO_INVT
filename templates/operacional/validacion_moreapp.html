@@ -180,8 +180,7 @@
             <th>Informe</th>
             <th>Cliente</th>
             <th class="d-none d-md-table-cell">Técnico</th>
-            <th>Llegó</th>
-            <th class="d-none d-lg-table-cell">Fecha del informe</th>
+            <th>Llegó a MoreApp</th>
             <th>Estado</th>
             <th class="d-none d-md-table-cell">{% if cola == 'validados' %}Validó{% else %}Qué falta{% endif %}</th>
             <th></th>
@@ -208,12 +207,9 @@
             </td>
             <td class="small d-none d-md-table-cell">{{ reg.tecnico_visible|default:"—" }}</td>
             <td class="small text-nowrap">
-              {{ reg.fecha_recepcion|date:"d/m/Y" }}
+              {% if reg.fecha_envio %}{{ reg.fecha_envio|date:"d/m/Y" }}{% else %}—{% endif %}
               {% if reg.envejecido %}<div class="text-danger">Más de 7 días</div>{% endif %}
               {% if reg.historico_tardio %}<div class="text-warning">Antiguo al llegar</div>{% endif %}
-            </td>
-            <td class="small text-nowrap d-none d-lg-table-cell">
-              {% if reg.fecha_envio %}{{ reg.fecha_envio|date:"d/m/Y" }}{% elif reg.fecha_visible %}{{ reg.fecha_visible|date:"d/m/Y" }}{% else %}—{% endif %}
             </td>
             <td>{% badge_moreapp_revision reg.estado_revision reg.get_estado_revision_display %}</td>
             <td class="small d-none d-md-table-cell delco-cell-wrap">
@@ -228,7 +224,7 @@
           </tr>
           {% empty %}
           <tr>
-            <td colspan="8" class="text-center text-muted py-4">
+            <td colspan="7" class="text-center text-muted py-4">
               <i class="bi bi-check2-circle fs-4 d-block mb-2"></i>
               {% if cola == 'validados' %}No hay informes validados{% if hay_filtros %} con este filtro{% endif %}.{% elif cola == 'historicos' %}No hay informes históricos{% if buscar or formulario %} con este filtro{% endif %}.{% else %}No hay informes pendientes de validación{% if hay_filtros %} con este filtro{% endif %}.{% endif %}
             </td>

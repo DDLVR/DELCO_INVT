@@ -1230,6 +1230,27 @@ class ValidacionMoreAppColaTests(TestCase):
 		detalle = self.client.get(reverse('reportes_moreapp_detalle', args=[registro.pk]))
 		self.assertContains(detalle, 'todavía no está completo')
 
+	def test_lista_muestra_fecha_de_llegada_a_moreapp(self):
+		from datetime import datetime, timezone as dt_timezone
+		from ordenes_trabajo.models import IntegracionMoreApp
+
+		registro = self._registro('cola-fecha-moreapp', cliente='Fecha MoreApp Visible')
+		envio = datetime(2026, 12, 8, 15, 0, tzinfo=dt_timezone.utc)
+		IntegracionMoreApp.objects.filter(pk=registro.pk).update(
+			datos_recibidos={
+				'info': {'date': int(envio.timestamp() * 1000)},
+				'data': {'estado': 'EJECUTADO'},
+			},
+		)
+		self.assertTrue(self.client.login(rut=self.admin.rut, password=self.password))
+		resp = self.client.get(reverse('validacion_moreapp'))
+		self.assertContains(resp, 'Llegó a MoreApp')
+		self.assertNotContains(resp, 'Fecha del informe')
+		self.assertContains(resp, '08/12/2026')
+		detalle = self.client.get(reverse('reportes_moreapp_detalle', args=[registro.pk]))
+		self.assertContains(detalle, 'Llegó a MoreApp')
+		self.assertContains(detalle, '08/12/2026')
+
 	def test_cola_ordena_por_llegada_mas_reciente(self):
 		from datetime import timedelta
 		from django.utils import timezone

@@ -198,8 +198,7 @@ def excel_informes_validacion(registros):
         "Estado del trabajo",
         "Observación",
         "Validación",
-        "Llegó",
-        "Fecha del informe",
+        "Llegó a MoreApp",
         "Validó",
         "Fecha de validación",
     ]
@@ -235,14 +234,13 @@ def excel_informes_validacion(registros):
                 _celda_excel(datos.get("estado") or ""),
                 _celda_excel(datos.get("observacion") or ""),
                 _estado_validacion_legible(reg),
-                _fecha_excel(reg.fecha_recepcion),
-                _fecha_excel(datos.get("fecha_trabajo") or ""),
+                _fecha_excel(fecha_envio_moreapp(reg)),
                 _celda_excel(reg.revisado_nombre or ""),
                 _fecha_excel(reg.fecha_revision),
             ]
         )
 
-    anchos = [12, 28, 28, 14, 28, 18, 28, 24, 18, 42, 28, 14, 16, 24, 18]
+    anchos = [12, 28, 28, 14, 28, 18, 28, 24, 18, 42, 28, 16, 24, 18]
     for indice, ancho in enumerate(anchos, start=1):
         ws.column_dimensions[get_column_letter(indice)].width = ancho
     ws.auto_filter.ref = ws.dimensions
