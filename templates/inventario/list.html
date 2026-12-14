@@ -120,12 +120,7 @@
                         <div class="col-12 col-md-4">
                           <label class="form-label small mb-1 js-filtro-valor-label">Qué buscar</label>
                           <input class="form-control form-control-sm js-filtro-vacio" placeholder="Primero elige el tipo" disabled>
-                          <div data-filtro-panel="estado" data-filtro-titulo="Estado" data-filtro-param="estado" class="d-none">
-                            <input type="text" id="filtroEstado" data-filtro-valor class="form-control form-control-sm" list="listaEstadosInventario" placeholder="Elige o escribe un estado" aria-label="Estado" autocomplete="off">
-                            <datalist id="listaEstadosInventario">
-                              {% for estado in estados_disponibles %}<option value="{{ estado.nombre }}"></option>{% endfor %}
-                            </datalist>
-                          </div>
+                          {% include 'partials/_filtro_datalist.html' with panel='estado' titulo='Estado' param='estado' list_id='listaEstadosInventario' opciones=estados_disponibles placeholder='Elige o escribe un estado' input_id='filtroEstado' %}
                           <div data-filtro-panel="buscar" data-filtro-titulo="Buscar" data-filtro-modo="grupo" class="d-none">
                             <select id="tablaBuscarCampo" data-filtro-param="campo" class="form-select form-select-sm mb-1" data-orden-lista="no" aria-label="Buscar en">
                               <option value="all">Todos los campos</option>
@@ -163,24 +158,12 @@
                             </select>
                             <input type="text" id="tablaBuscar" data-filtro-param="q" class="form-control form-control-sm" placeholder="Escribe para filtrar..." aria-label="Buscar">
                           </div>
-                          <div data-filtro-panel="proyecto" data-filtro-titulo="Proyecto" data-filtro-param="proyecto" class="d-none">
-                            <input type="text" id="filtroProyecto" data-filtro-valor class="form-control form-control-sm" list="listaProyectosInventario" placeholder="Elige o escribe un proyecto" aria-label="Proyecto" autocomplete="off">
-                            <datalist id="listaProyectosInventario">
-                              {% for proyecto in proyectos_disponibles %}<option value="{{ proyecto }}"></option>{% endfor %}
-                            </datalist>
-                          </div>
+                          {% include 'partials/_filtro_datalist.html' with panel='proyecto' titulo='Proyecto' param='proyecto' list_id='listaProyectosInventario' opciones=proyectos_disponibles placeholder='Elige o escribe un proyecto' input_id='filtroProyecto' %}
                           {% if tipo == 'medidor' %}
-                          <div data-filtro-panel="tipo_medidor" data-filtro-titulo="Tipo medidor" data-filtro-param="tipo_medidor" class="d-none">
-                            <input type="text" id="filtroTipoMedidor" data-filtro-valor class="form-control form-control-sm" list="listaTiposMedidor" placeholder="Elige o escribe DIRECTO o INDIRECTO" aria-label="Tipo medidor" autocomplete="off">
-                            <datalist id="listaTiposMedidor">
-                              {% for codigo, nombre in tipo_medidor_choices %}<option value="{{ codigo }}">{{ nombre }}</option>{% endfor %}
-                            </datalist>
-                          </div>
+                          {% include 'partials/_filtro_datalist.html' with panel='tipo_medidor' titulo='Tipo medidor' param='tipo_medidor' list_id='listaTiposMedidor' opciones=tipo_medidor_choices placeholder='Elige o escribe DIRECTO o INDIRECTO' input_id='filtroTipoMedidor' %}
                           {% endif %}
                           {% if tipo != 'sim' %}
-                          <div data-filtro-panel="caja" data-filtro-titulo="Caja" data-filtro-param="caja" class="d-none">
-                            <input type="text" id="filtroCaja" class="form-control form-control-sm" placeholder="N° caja..." aria-label="Caja">
-                          </div>
+                          {% include 'partials/_filtro_texto.html' with panel='caja' titulo='Caja' param='caja' placeholder='N° caja...' input_id='filtroCaja' %}
                           {% endif %}
                           <div data-filtro-panel="fecha_recepcion" data-filtro-titulo="Fecha recepción" data-filtro-modo="fecha" data-filtro-desde="fecha_recepcion_desde" data-filtro-hasta="fecha_recepcion_hasta" class="d-none">
                             <input type="date" id="filtroFechaRecepcionDesde" class="form-control form-control-sm" aria-label="Desde">

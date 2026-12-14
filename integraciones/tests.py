@@ -290,6 +290,38 @@ class MoreAppApiIngestTests(TestCase):
 		self.assertEqual(datos['diagnostico'], 'MEDIDOR')
 		self.assertEqual(datos['tecnico_responsable'], 'Juan Perez')
 
+	def test_extractor_prioriza_nrocliente_del_bloque_buscar(self):
+		from integraciones.reader import _extraer_datos_normalizados, cliente_codigo_desde_informe
+		from ordenes_trabajo.models import IntegracionMoreApp
+
+		datos = _extraer_datos_normalizados({
+			'info': {'formName': 'Cambio Medidor NAN V2'},
+			'meta': {},
+			'data': {
+				'cliente': '999',
+				'buscar': {'NROCLIENTE': '933389', 'DIRECCION': 'CANTO GENERAL 0384'},
+			},
+		})
+		self.assertEqual(datos['cliente_codigo'], '933389')
+
+		mant = _extraer_datos_normalizados({
+			'info': {'formName': 'Mantenimiento Telemetría'},
+			'meta': {},
+			'data': {
+				'cliente': '111',
+				'clienteParaMantenimiento': {'NROCLIENTE': '222'},
+			},
+		})
+		self.assertEqual(mant['cliente_codigo'], '222')
+
+		reg = IntegracionMoreApp(
+			datos_procesados={'cliente_codigo': ''},
+			datos_recibidos={
+				'data': {'buscar': {'NROCLIENTE': '933389'}},
+			},
+		)
+		self.assertEqual(cliente_codigo_desde_informe(reg), '933389')
+
 	def test_extractor_lee_tecnico_responsable_con_otro_nombre(self):
 		from integraciones.reader import _extraer_datos_normalizados
 

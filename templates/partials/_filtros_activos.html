@@ -1,6 +1,6 @@
 {% comment %}
 Pastillas del formato común. Cada página arma filtros_activos con pastilla_filtro.
-El dibujo de cada pastilla sale de _filtro_chip.html.
+Paneles: _filtro_datalist.html / _filtro_texto.html. Pastilla: _filtro_chip.html.
 {% endcomment %}
 {% for filtro in filtros_activos %}
 {% include 'partials/_filtro_chip.html' with titulo=filtro.titulo valor=filtro.valor quitar=filtro.quitar parcial=filtros_parciales %}

@@ -483,15 +483,6 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function() {
-    const autoRefreshSeconds = Number('{{ moreapp_auto_refresh_seconds|default:300 }}') || 300;
-    const chartsPendiente = {{ moreapp_charts_pendiente|yesno:"true,false" }};
-    const espera = chartsPendiente ? 12 : autoRefreshSeconds;
-    if (chartsPendiente) {
-        window.setTimeout(function() { window.location.reload(); }, espera * 1000);
-    } else if (autoRefreshSeconds >= 60) {
-        window.setInterval(function() { window.location.reload(); }, autoRefreshSeconds * 1000);
-    }
-
     const ESTADO_SYNC_LABELS = {
         'PROCESADO': 'Procesado', 'EXITOSO': 'Procesado', 'ALERTA_REVISION': 'Alerta revisión', 'DUPLICADO': 'Duplicado',
         'ERROR_JSON': 'Error JSON', 'ERROR_LECTURA': 'Error lectura', 'PENDIENTE': 'Pendiente', 'ERROR': 'Error',

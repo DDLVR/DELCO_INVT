@@ -67,7 +67,7 @@ def quitar_de_consulta(params, *claves: str) -> str:
 
 def pastilla_filtro(params, claves, titulo: str, valor: Any) -> Optional[Dict[str, str]]:
     """Una pastilla, o None si va vacía. Reutilizar: claves a quitar, título y texto visible."""
-    texto = (valor or "").strip()
+    texto = str(valor or "").strip()
     if not texto:
         return None
     return {
@@ -75,6 +75,18 @@ def pastilla_filtro(params, claves, titulo: str, valor: Any) -> Optional[Dict[st
         "valor": texto,
         "quitar": quitar_de_consulta(params, *claves),
     }
+
+
+def agregar_opcion_unica(destino: list, vistos: set, texto: Any) -> None:
+    """Agrega un valor a un datalist de filtro sin duplicar (casefold)."""
+    clave = str(texto or "").strip()
+    if not clave:
+        return
+    marca = clave.casefold()
+    if marca in vistos:
+        return
+    vistos.add(marca)
+    destino.append(clave)
 
 
 def conteo_por_campo(qs, campo: str = "estado", alias: str = "c") -> Dict[Any, int]:

@@ -118,6 +118,7 @@ def construir_ops_status_moreapp() -> Dict[str, Any]:
         'auto_sync_enabled': bool(getattr(settings, 'MOREAPP_AUTO_SYNC_ENABLED', False)),
         'max_segundos': int(getattr(settings, 'MOREAPP_WEB_SYNC_MAX_SEGUNDOS', 30) or 30),
         'max_archivos': int(getattr(settings, 'MOREAPP_WEB_SYNC_MAX_ARCHIVOS', 40) or 40),
+        # Mantener en 0: no reiniciar la página completa; sync vía API/AJAX.
         'auto_refresh_seconds': int(getattr(settings, 'MOREAPP_AUTO_REFRESH_SECONDS', 0) or 0),
         'ultimo_sync': ultimo,
         'ultimo_sync_origen_texto': origen_texto,

@@ -184,9 +184,9 @@ def _contar_diagnosticos(form_id: str, extra: Iterable[Tuple[str, str]], list_su
 
 
 def charts_dashboard_rapidos() -> Tuple[Dict[str, Any], bool]:
-    """Devuelve las gráficas ya guardadas y refresca MoreApp sin frenar el inicio de sesión.
+    """Devuelve las gráficas ya guardadas y refresca MoreApp en segundo plano.
 
-    El segundo valor es True cuando todavía no hay gráficas y la página puede recargar pronto.
+    El segundo valor indica si aún no hay gráficas en caché (sin forzar recarga de página).
     """
     from django.core.cache import cache
 

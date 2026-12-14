@@ -160,15 +160,9 @@
                     <input type="text" class="form-control form-control-sm" id="filtroTecnicoTermLabel" placeholder="Buscar técnico…" autocomplete="off" data-ac-url="{{ delco_api.buscar_tecnicos }}?ambito=ot" data-ac-hidden="#filtroTecnicoTermId">
                   </div>
                   {% endif %}
-                  <div data-filtro-panel="cliente" data-filtro-titulo="Cliente" data-filtro-param="cliente" class="d-none">
-                    <input type="text" class="form-control form-control-sm" placeholder="Nº cliente" aria-label="Cliente">
-                  </div>
-                  <div data-filtro-panel="proyecto_carga" data-filtro-titulo="Proyecto" data-filtro-param="proyecto_carga" class="d-none">
-                    <input type="text" class="form-control form-control-sm" placeholder="Proyecto…" aria-label="Proyecto">
-                  </div>
-                  <div data-filtro-panel="buscar" data-filtro-titulo="Buscar" data-filtro-param="buscar" class="d-none">
-                    <input type="text" class="form-control form-control-sm" placeholder="Título / cliente / proyecto" aria-label="Buscar">
-                  </div>
+                  {% include 'partials/_filtro_texto.html' with panel='cliente' titulo='Cliente' param='cliente' placeholder='Nº cliente' %}
+                  {% include 'partials/_filtro_texto.html' with panel='proyecto_carga' titulo='Proyecto' param='proyecto_carga' placeholder='Proyecto…' %}
+                  {% include 'partials/_filtro_texto.html' with panel='buscar' titulo='Buscar' param='buscar' placeholder='Título / cliente / proyecto' %}
                   <div data-filtro-panel="fecha" data-filtro-titulo="Fecha" data-filtro-modo="fecha" data-filtro-borra="periodo" class="d-none">
                     <input type="date" class="form-control form-control-sm" aria-label="Desde">
                   </div>

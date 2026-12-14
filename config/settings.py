@@ -235,7 +235,8 @@ MOREAPP_AUTO_SYNC_INTERVAL_SECONDS = int(os.getenv('MOREAPP_AUTO_SYNC_INTERVAL_S
 MOREAPP_TAREAS_AUTO_SYNC_SECONDS = int(os.getenv('MOREAPP_TAREAS_AUTO_SYNC_SECONDS', '20'))
 # Tope blando del sync AJAX (segundos). Bajo el límite del proxy para evitar Internal Error.
 MOREAPP_TAREAS_SYNC_BUDGET_SECONDS = float(os.getenv('MOREAPP_TAREAS_SYNC_BUDGET_SECONDS', '20') or 20)
-MOREAPP_AUTO_REFRESH_SECONDS = int(os.getenv('MOREAPP_AUTO_REFRESH_SECONDS', '300'))
+# 0 = sin recarga automática de página (la API / AJAX reemplazan el F5 periódico).
+MOREAPP_AUTO_REFRESH_SECONDS = int(os.getenv('MOREAPP_AUTO_REFRESH_SECONDS', '0'))
 # Oculto hasta nuevo aviso: Tareas MoreApp es el flujo operativo. true para reactivar menú/dashboard.
 ORDENES_TRABAJO_HABILITADAS = os.getenv('ORDENES_TRABAJO_HABILITADAS', 'false').strip().lower() == 'true'
 MOREAPP_INCREMENTAL_SCAN_ENABLED = os.getenv('MOREAPP_INCREMENTAL_SCAN_ENABLED', 'true').strip().lower() == 'true'

@@ -287,10 +287,11 @@ document.getElementById('guardarPerfil').addEventListener('click', function(e) {
     });
   }
   cargar();
-  setInterval(function () {
+  var notifTimer = setInterval(function () {
     if (document.hidden) return;
     cargar();
   }, 40000);
+  if (typeof window.__delcoKeepTimer === 'function') window.__delcoKeepTimer(notifTimer);
 })();
 </script>
 {% endif %}

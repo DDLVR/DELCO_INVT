@@ -2084,8 +2084,8 @@ def _extraer_lectura(data: dict, info: dict, meta: dict) -> Dict[str, Any]:
         # Tipo de incidencia es la actividad principal en este formulario
         'actividad': _as_text(campos.get('tipoDeIncidencia')),
         'estado': _as_text(campos.get('estado')),
-        # Código de cliente: campo raíz tiene prioridad; CLIENTE en el dict es alternativa
-        'cliente_codigo': _as_text(campos.get('cliente') or cli_man.get('CLIENTE')),
+        # Nº cliente: NROCLIENTE/CLIENTE del bloque de búsqueda; fallback data.cliente
+        'cliente_codigo': _codigo_cliente_desde_campos(campos),
         # Nombre legible del cliente
         'cliente_nombre': _as_text(cli_man.get('CLIENTE2')),
         'cliente_direccion': _as_text(cli_man.get('DIRECCIONDESUMINISTRO')),
@@ -2126,7 +2126,7 @@ def _extraer_mantenimiento(data: dict, info: dict, meta: dict) -> Dict[str, Any]
         'empresa': '',
         'actividad': _as_text(campos.get('tipoDeIncidencia')),
         'estado': _as_text(campos.get('estado')),
-        'cliente_codigo': _as_text(campos.get('cliente') or cli_man.get('NROCLIENTE')),
+        'cliente_codigo': _codigo_cliente_desde_campos(campos),
         'cliente_nombre': _as_text(cli_man.get('NOMBRE') or campos.get('nombreCliente')),
         'cliente_direccion': _as_text(cli_man.get('DIRECCION')),
         'cliente_comuna': _as_text(cli_man.get('COMUNA')),
@@ -2140,7 +2140,7 @@ def _extraer_mantenimiento(data: dict, info: dict, meta: dict) -> Dict[str, Any]
         'observacion': _as_text(campos.get('observacion')),
         'fecha_trabajo': _as_text(campos.get('fechaDeLaVisita')),
         'location': location_str,
-        'nro_cliente': _as_text(cli_man.get('NROCLIENTE')),
+        'nro_cliente': _as_text(cli_man.get('NROCLIENTE') or _codigo_cliente_desde_campos(campos)),
         'nro_aparato': _as_text(cli_man.get('NROAPARATO')),
         'marca_aparato': _as_text(cli_man.get('MARCAAPARATO')),
         'tipo_modelo': _as_text(cli_man.get('TIPOMODELO')),
@@ -2198,7 +2198,7 @@ def _extraer_registro_medidores_telemetria(data: dict, info: dict, meta: dict) -
         'empresa': _as_text(campos.get('empresa')),
         'actividad': _as_text(campos.get('actividad')),
         'estado': _as_text(campos.get('estado')),
-        'cliente_codigo': _as_text(campos.get('cliente') or buscar.get('CLIENTE1')),
+        'cliente_codigo': _codigo_cliente_desde_campos(campos),
         'cliente_nombre': _as_text(buscar.get('NOMBRE')),
         'cliente_direccion': _as_text(buscar.get('DIRECCION')),
         'cliente_comuna': _as_text(buscar.get('COMUNA')),
@@ -2246,6 +2246,47 @@ def _bloque_data(data):
 def _dict_o_vacio(valor):
     """Dict de MoreApp, o {}. Reutilizar: info, meta o un campo objeto. No inventa claves."""
     return valor if isinstance(valor, dict) else {}
+
+
+def _bloques_busqueda_cliente(campos: dict) -> list:
+    """Bloques del formulario donde MoreApp guarda el cliente (buscar / padrón)."""
+    if not isinstance(campos, dict):
+        return []
+    bloques = []
+    for clave in ('buscar', 'buscarCliente', 'clienteParaMantenimiento'):
+        bloque = campos.get(clave)
+        if isinstance(bloque, dict):
+            bloques.append(bloque)
+    return bloques
+
+
+def _codigo_cliente_desde_campos(campos: dict) -> str:
+    """Nº cliente del formulario: prioriza NROCLIENTE del bloque de búsqueda."""
+    if not isinstance(campos, dict):
+        return ''
+    for bloque in _bloques_busqueda_cliente(campos):
+        for clave in ('NROCLIENTE', 'nrocliente', 'CLIENTE1', 'CLIENTE'):
+            valor = _as_text(bloque.get(clave))
+            if valor:
+                return valor
+    return _as_text(campos.get('cliente'))
+
+
+def cliente_codigo_desde_informe(registro) -> str:
+    """Nº cliente visible: prioriza NROCLIENTE del formulario MoreApp."""
+    raw = getattr(registro, 'datos_recibidos', None)
+    campos = _bloque_data(raw if isinstance(raw, dict) else {})
+    for bloque in _bloques_busqueda_cliente(campos):
+        for clave in ('NROCLIENTE', 'nrocliente'):
+            valor = _as_text(bloque.get(clave))
+            if valor:
+                return valor
+    datos = registro.datos_procesados if isinstance(getattr(registro, 'datos_procesados', None), dict) else {}
+    for clave in ('cliente_codigo', 'nro_cliente', 'numero_cliente', 'codigo_cliente'):
+        valor = _as_text(datos.get(clave))
+        if valor:
+            return valor
+    return _codigo_cliente_desde_campos(campos)
 
 
 def _texto_location(valor) -> str:
@@ -2468,10 +2509,11 @@ def _extraer_datos_normalizados_campos(data: dict) -> Dict[str, Any]:
     if formulario_canonico == 'REGISTRO_MEDIDORES_TELEMETRIA_V3':
         return _extraer_registro_medidores_telemetria(data, info, meta)
 
-    # --- Formularios genéricos (Mantenimiento, Registro de Medidores, etc.) ---
+    # --- Formularios genéricos (Cambio Medidor NAN, etc.) ---
+    buscar = _dict_o_vacio(campos.get('buscar'))
     buscar_cliente = _dict_o_vacio(campos.get('buscarCliente'))
     cliente_mantenimiento = _dict_o_vacio(campos.get('clienteParaMantenimiento'))
-    fuentes = [campos, buscar_cliente, cliente_mantenimiento, data]
+    fuentes = [campos, buscar, buscar_cliente, cliente_mantenimiento, data]
 
     return {
         'form_name': nombre_formulario,
@@ -2479,15 +2521,13 @@ def _extraer_datos_normalizados_campos(data: dict) -> Dict[str, Any]:
         'fecha_registro': meta.get('registrationDate', ''),
         'serial_number': (
             meta.get('serialNumber')
-            or _valor_campo_fuentes(fuentes, ['serie medidor', 'medidor', 'numero medidor', 'serie'])
+            or _valor_campo_fuentes(fuentes, ['serie medidor', 'medidor', 'numero medidor', 'serie', 'nroaparato'])
         ),
         'empresa': campos.get('empresa', ''),
         'actividad': _valor_campo_fuentes(fuentes, ['actividad', 'trabajo']) or campos.get('actividad', ''),
         'estado': _valor_campo_fuentes(fuentes, ['estado']),
-        'cliente_codigo': _as_text(_valor_campo_fuentes(
-            fuentes,
-            ['cliente', 'cliente1', 'numero cliente', 'num cliente', 'nrocliente', 'cliente2'],
-        )),
+        # En Cambio Medidor NAN V2 el Nº sale de data.buscar.NROCLIENTE
+        'cliente_codigo': _codigo_cliente_desde_campos(campos),
         'cliente_nombre': _as_text(_valor_campo_fuentes(fuentes, ['nombre', 'cliente2'])),
         'cliente_direccion': _as_text(_valor_campo_fuentes(fuentes, ['direccion', 'direcciondesuministro'])),
         'cliente_comuna': _as_text(_valor_campo_fuentes(fuentes, ['comuna'])),

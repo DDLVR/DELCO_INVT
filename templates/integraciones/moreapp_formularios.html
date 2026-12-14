@@ -115,9 +115,7 @@
         <div class="col-12 col-md-5">
           <label class="form-label small mb-1 js-filtro-valor-label">Qué buscar</label>
           <input class="form-control form-control-sm js-filtro-vacio" placeholder="Primero elige el tipo" disabled>
-          <div data-filtro-panel="query" data-filtro-titulo="Buscar" data-filtro-param="query" class="d-none">
-            <input type="search" class="form-control form-control-sm" id="query" placeholder="Nombre del formulario…" autocomplete="off" aria-label="Buscar">
-          </div>
+          {% include 'partials/_filtro_texto.html' with panel='query' titulo='Buscar' param='query' placeholder='Nombre del formulario…' input_type='search' input_id='query' %}
         </div>
         <div class="col-12 col-md-auto">
           <button type="button" class="btn btn-sm btn-primary js-filtro-agregar"><i class="bi bi-plus-lg"></i> Agregar filtro</button>

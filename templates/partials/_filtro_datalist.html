@@ -1,0 +1,27 @@
+{% comment %}
+Panel "elige o escribe" del formato común (.delco-filtro-builder).
+Uso junto a _filtros_activos / _filtro_chip.
+Vars: panel, titulo, param, list_id, opciones, placeholder; opcional input_id.
+opciones: strings, objetos con .nombre, o pares (valor, etiqueta).
+{% endcomment %}
+<div data-filtro-panel="{{ panel }}" data-filtro-titulo="{{ titulo }}" data-filtro-param="{{ param }}" class="d-none">
+  <input type="text"
+         class="form-control form-control-sm"
+         {% if input_id %}id="{{ input_id }}"{% endif %}
+         list="{{ list_id }}"
+         data-filtro-valor
+         placeholder="{{ placeholder }}"
+         autocomplete="off"
+         aria-label="{{ titulo }}">
+  <datalist id="{{ list_id }}">
+    {% for item in opciones %}
+      {% if item.nombre %}
+        <option value="{{ item.nombre }}"></option>
+      {% elif item.0 %}
+        <option value="{{ item.0 }}">{% if item.1 %}{{ item.1 }}{% endif %}</option>
+      {% else %}
+        <option value="{{ item }}"></option>
+      {% endif %}
+    {% endfor %}
+  </datalist>
+</div>

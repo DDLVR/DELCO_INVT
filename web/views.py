@@ -439,7 +439,6 @@ def dashboard_view(request):
         'rol': rol,
         'usuario': request.user,
         'ordenes_habilitadas': _ordenes_trabajo_habilitadas(),
-        'moreapp_auto_refresh_seconds': int(getattr(settings, 'MOREAPP_AUTO_REFRESH_SECONDS', 300) or 300),
     }
     
     # ADMIN y ADMINISTRATIVO: Vista general de todo
@@ -641,9 +640,8 @@ def dashboard_view(request):
         try:
             from web.services.dashboard_moreapp_forms import charts_dashboard_rapidos
 
-            charts, charts_pendiente = charts_dashboard_rapidos()
+            charts, _charts_pendiente = charts_dashboard_rapidos()
             context['moreapp_form_charts'] = charts
-            context['moreapp_charts_pendiente'] = charts_pendiente
         except Exception:
             context['moreapp_form_charts'] = {
                 'por_formulario': [],
@@ -656,7 +654,6 @@ def dashboard_view(request):
                 'telemetria_diag_completo': False,
                 'error': '',
             }
-            context['moreapp_charts_pendiente'] = False
 
         return render(request, 'dashboards/admin_dashboard.html', context)
     elif rol == 'TECNICO':
@@ -901,24 +898,16 @@ def validacion_moreapp_view(request):
         ids_tecnico = _ids_por_tecnico_visible(qs, textos_tecnico)
         qs = qs.filter(consulta_tecnico | Q(pk__in=ids_tecnico))
     if cliente:
-        from clientes.models import Cliente
-
-        consulta_cliente = (
+        # Solo campos del informe MoreApp (incl. NROCLIENTE en data.buscar).
+        qs = qs.filter(
             Q(datos_procesados__cliente_nombre__icontains=cliente)
             | Q(datos_procesados__cliente_codigo__icontains=cliente)
             | Q(datos_procesados__cliente_comuna__icontains=cliente)
+            | Q(datos_recibidos__data__buscar__NROCLIENTE__icontains=cliente)
+            | Q(datos_recibidos__data__clienteParaMantenimiento__NROCLIENTE__icontains=cliente)
+            | Q(datos_recibidos__data__buscarCliente__CLIENTE1__icontains=cliente)
+            | Q(datos_recibidos__data__cliente__icontains=cliente)
         )
-        coincidencias = Cliente.objects.filter(
-            Q(numero_cliente__icontains=cliente)
-            | Q(customer_name__icontains=cliente)
-            | Q(comuna__icontains=cliente)
-        ).values_list("numero_cliente", "customer_name")[:40]
-        for numero, nombre in coincidencias:
-            if numero:
-                consulta_cliente |= Q(datos_procesados__cliente_codigo=str(numero))
-            if nombre:
-                consulta_cliente |= Q(datos_procesados__cliente_nombre__iexact=nombre)
-        qs = qs.filter(consulta_cliente)
     if revisado:
         qs = qs.filter(revisado_nombre__icontains=revisado)
     qs = aplicar_filtros_llegada(
@@ -943,44 +932,57 @@ def validacion_moreapp_view(request):
         .distinct()
         .order_by("nombre_formulario")
     )
+    from web.services.listado import agregar_opcion_unica, pastilla_filtro, quitar_de_consulta
+
     tecnicos_filtro = []
     vistos_tecnicos = set()
-
-    def _agregar_tecnico(texto):
-        clave = str(texto or "").strip()
-        if not clave:
-            return
-        marca = clave.casefold()
-        if marca in vistos_tecnicos:
-            return
-        vistos_tecnicos.add(marca)
-        tecnicos_filtro.append(clave)
-
     from usuarios.models import Usuario
 
     for interno, nombre, apellido in Usuario.objects.filter(
         rol="TECNICO", is_active=True
     ).order_by("nombre_interno").values_list("nombre_interno", "nombre", "apellido"):
-        _agregar_tecnico(interno)
-        _agregar_tecnico(" ".join(part for part in (nombre, apellido) if part).strip())
+        agregar_opcion_unica(tecnicos_filtro, vistos_tecnicos, interno)
+        agregar_opcion_unica(
+            tecnicos_filtro,
+            vistos_tecnicos,
+            " ".join(part for part in (nombre, apellido) if part).strip(),
+        )
     for campo in ("datos_procesados__tecnico_responsable", "datos_procesados__tecnico_certelec"):
         for nombre in base_formularios.values_list(campo, flat=True).distinct().iterator():
             if isinstance(nombre, str):
-                _agregar_tecnico(nombre)
+                agregar_opcion_unica(tecnicos_filtro, vistos_tecnicos, nombre)
     for reg in base_formularios.only("datos_procesados", "datos_recibidos").iterator(chunk_size=200):
         datos = reg.datos_procesados if isinstance(reg.datos_procesados, dict) else {}
         if str(datos.get("tecnico_responsable") or "").strip():
             continue
-        _agregar_tecnico(_tecnico_visible_moreapp(reg))
+        agregar_opcion_unica(tecnicos_filtro, vistos_tecnicos, _tecnico_visible_moreapp(reg))
     tecnicos_filtro.sort(key=lambda item: item.casefold())
+
+    clientes_filtro = []
+    vistos_clientes = set()
+    # Una sola pasada: codigo/nombre procesados + NROCLIENTE del formulario.
+    for fila in base_formularios.values_list(
+        "datos_procesados__cliente_codigo",
+        "datos_procesados__cliente_nombre",
+        "datos_recibidos__data__buscar__NROCLIENTE",
+        "datos_recibidos__data__clienteParaMantenimiento__NROCLIENTE",
+    ).iterator(chunk_size=500):
+        for valor in fila:
+            if valor is None or valor == "":
+                continue
+            agregar_opcion_unica(clientes_filtro, vistos_clientes, valor)
+    clientes_filtro.sort(key=lambda item: item.casefold())
 
     page_obj, per_page = paginar_consulta(request, qs)
     registros = list(page_obj.object_list)
+    from integraciones.reader import cliente_codigo_desde_informe
+
     for reg in registros:
         datos = reg.datos_procesados if isinstance(reg.datos_procesados, dict) else {}
         bloqueos = _extraer_bloqueos_operativos_registro(reg)
-        reg.cliente_visible = datos.get('cliente_nombre') or datos.get('cliente_codigo') or ''
-        reg.cliente_codigo_visible = datos.get('cliente_codigo') or ''
+        codigo_cliente = cliente_codigo_desde_informe(reg)
+        reg.cliente_codigo_visible = codigo_cliente
+        reg.cliente_visible = datos.get('cliente_nombre') or codigo_cliente or ''
         reg.fecha_visible = _fecha_desde_json_moreapp(reg)
         reg.fecha_envio = fecha_envio_moreapp(reg)
         reg.tecnico_visible = _tecnico_visible_moreapp(reg)
@@ -1006,7 +1008,6 @@ def validacion_moreapp_view(request):
         cola or buscar or formulario or tecnico or cliente or revisado
         or fecha_desde or fecha_hasta or periodo or (orden and orden != "recientes")
     )
-    from web.services.listado import pastilla_filtro, quitar_de_consulta
 
     etiquetas_cola = {
         "pendientes": "Sin advertencia",
@@ -1076,6 +1077,7 @@ def validacion_moreapp_view(request):
         'hay_filtros': hay_filtros,
         'formularios_filtro': formularios_filtro,
         'tecnicos_filtro': tecnicos_filtro,
+        'clientes_filtro': clientes_filtro,
         'filtros_activos': filtros_activos,
         'query_sin_filtros': query_sin_filtros,
         'per_page': per_page,
@@ -6449,28 +6451,10 @@ def _segmentar_descripcion_alerta(descripcion: str):
 
 
 def _numero_cliente_desde_moreapp(registro) -> str:
-    """Extrae Nº cliente legible desde datos procesados o payload MoreApp."""
-    datos = registro.datos_procesados if isinstance(getattr(registro, 'datos_procesados', None), dict) else {}
-    for clave in ('cliente_codigo', 'nro_cliente', 'numero_cliente', 'codigo_cliente'):
-        valor = str(datos.get(clave) or '').strip()
-        if valor:
-            return valor
+    """Extrae Nº cliente legible; prioriza NROCLIENTE del formulario MoreApp."""
+    from integraciones.reader import cliente_codigo_desde_informe
 
-    raw = registro.datos_recibidos if isinstance(getattr(registro, 'datos_recibidos', None), dict) else {}
-    data = raw.get('data') if isinstance(raw.get('data'), dict) else {}
-    candidatos = [
-        data.get('cliente'),
-        data.get('numero_cliente'),
-    ]
-    buscar = data.get('buscarCliente') if isinstance(data.get('buscarCliente'), dict) else {}
-    candidatos.append(buscar.get('CLIENTE1'))
-    mant = data.get('clienteParaMantenimiento') if isinstance(data.get('clienteParaMantenimiento'), dict) else {}
-    candidatos.append(mant.get('NROCLIENTE'))
-    for c in candidatos:
-        valor = str(c or '').strip()
-        if valor:
-            return valor
-    return ''
+    return cliente_codigo_desde_informe(registro)
 
 
 def _extraer_bloqueos_operativos_registro(registro):
@@ -6800,7 +6784,6 @@ def reportes_moreapp_informes_list(request):
         'errores': kpis['errores'],
         'estados_choices': IntegracionMoreApp.ESTADO_CHOICES,
         'revision_choices': IntegracionMoreApp.ESTADO_REVISION_CHOICES,
-        'moreapp_auto_refresh_seconds': int(getattr(settings, 'MOREAPP_AUTO_REFRESH_SECONDS', 300) or 300),
         'sinc_breakdown': kpis['sinc_breakdown'],
         'formula_breakdown': kpis['formula_breakdown'],
         'adv_breakdown': adv_breakdown,

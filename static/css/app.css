@@ -1878,10 +1878,12 @@ td.cliente-numero-duplicado strong {
   border-radius: var(--bs-border-radius);
 }
 
+/* Abajo: el main scrollea y arriba se recortaba el desplegable.
+   Al hacer mousedown en Agregar se ocultan las sugerencias. */
 .delco-filtro-builder .delco-ac-results {
-  top: auto;
-  bottom: 100%;
-  margin-bottom: 2px;
+  top: 100%;
+  bottom: auto;
+  margin-top: 2px;
 }
 
 /* Dentro de modales Bootstrap (z-index ~1055): las sugerencias deben quedar por encima */

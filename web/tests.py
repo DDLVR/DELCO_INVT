@@ -1409,24 +1409,30 @@ class ValidacionMoreAppColaTests(TestCase):
 		self.assertNotContains(resp, 'Cliente Tecnico Dos')
 		self.assertContains(resp, 'pcampo')
 
-	def test_filtro_cliente_usa_el_padron(self):
+	def test_filtro_cliente_usa_datos_del_informe(self):
 		from ordenes_trabajo.models import IntegracionMoreApp
 
-		Cliente.objects.create(
-			numero_cliente='77881',
-			customer_name='Comercial Andes',
-			direccion='Calle Sur 10',
-			comuna='Santiago',
-		)
 		uno = self._registro('cola-filtro-cliente', cliente='Nombre Distinto')
-		dos = self._registro('cola-filtro-cliente-otro', cliente='Cliente Padron Dos')
+		self._registro('cola-filtro-cliente-otro', cliente='Cliente Otro Informe')
 		IntegracionMoreApp.objects.filter(pk=uno.pk).update(
 			datos_procesados={'cliente_nombre': 'Nombre Distinto', 'cliente_codigo': '77881'}
 		)
 		self.assertTrue(self.client.login(rut=self.admin.rut, password=self.password))
-		resp = self.client.get(reverse('validacion_moreapp') + '?cliente=Comercial Andes')
-		self.assertContains(resp, 'Nombre Distinto')
-		self.assertNotContains(resp, 'Cliente Padron Dos')
+		lista = self.client.get(reverse('validacion_moreapp'))
+		self.assertContains(lista, 'listaClientesValidacion')
+		self.assertIn('77881', lista.context['clientes_filtro'])
+		self.assertIn('Nombre Distinto', lista.context['clientes_filtro'])
+		self.assertIn('Cliente Otro Informe', lista.context['clientes_filtro'])
+		por_codigo = self.client.get(reverse('validacion_moreapp') + '?cliente=77881')
+		self.assertEqual(len(por_codigo.context['registros']), 1)
+		self.assertEqual(por_codigo.context['registros'][0].cliente_codigo_visible, '77881')
+		por_nombre = self.client.get(reverse('validacion_moreapp') + '?cliente=Nombre Distinto')
+		self.assertEqual(len(por_nombre.context['registros']), 1)
+		self.assertContains(por_nombre, 'Nombre Distinto')
+		self.assertEqual(
+			[r.cliente_visible for r in por_nombre.context['registros']],
+			['Nombre Distinto'],
+		)
 
 	def test_filtro_formulario_y_fecha_de_llegada(self):
 		from datetime import timedelta

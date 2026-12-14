@@ -81,9 +81,7 @@
               <option value="errores">Con error ({{ colas_conteo.errores|default:0 }})</option>
             </select>
           </div>
-          <div data-filtro-panel="buscar" data-filtro-titulo="Buscar" data-filtro-param="buscar" class="d-none">
-            <input type="search" class="form-control form-control-sm" placeholder="Título, cuenta, formulario…" aria-label="Buscar">
-          </div>
+          {% include 'partials/_filtro_texto.html' with panel='buscar' titulo='Buscar' param='buscar' placeholder='Título, cuenta, formulario…' input_type='search' %}
         </div>
         <div class="col-12 col-md-3 col-xl-3 d-none js-filtro-rango">
           <label class="form-label small mb-1">Hasta</label>

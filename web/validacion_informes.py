@@ -218,7 +218,7 @@ def excel_informes_validacion(registros):
             or datos.get("diagnostico")
             or ""
         )
-        from integraciones.reader import tecnico_responsable_visible
+        from integraciones.reader import cliente_codigo_desde_informe, tecnico_responsable_visible
 
         tecnico = tecnico_responsable_visible(reg)
         ws.append(
@@ -226,7 +226,7 @@ def excel_informes_validacion(registros):
                 _celda_excel(reg.numero_correlativo or reg.pk),
                 _celda_excel(reg.nombre_formulario or "Informe"),
                 _celda_excel(datos.get("cliente_nombre") or ""),
-                _celda_excel(datos.get("cliente_codigo") or datos.get("nro_cliente") or ""),
+                _celda_excel(cliente_codigo_desde_informe(reg)),
                 _celda_excel(datos.get("cliente_direccion") or ""),
                 _celda_excel(datos.get("cliente_comuna") or ""),
                 _celda_excel(tecnico),

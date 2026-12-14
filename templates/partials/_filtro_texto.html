@@ -1,0 +1,12 @@
+{% comment %}
+Panel de texto/búsqueda del formato común (.delco-filtro-builder).
+Vars: panel, titulo, param, placeholder; opcionales input_id, input_type (text|search).
+{% endcomment %}
+<div data-filtro-panel="{{ panel }}" data-filtro-titulo="{{ titulo }}" data-filtro-param="{{ param }}" class="d-none">
+  <input type="{{ input_type|default:'text' }}"
+         class="form-control form-control-sm"
+         {% if input_id %}id="{{ input_id }}"{% endif %}
+         placeholder="{{ placeholder }}"
+         autocomplete="off"
+         aria-label="{{ titulo }}">
+</div>

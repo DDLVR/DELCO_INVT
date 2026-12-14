@@ -13,12 +13,18 @@
   var inflight = null;
   var pageTimers = [];
   var pageListeners = [];
+  var shellTimerIds = {};
   var nativeSetInterval = window.setInterval;
   var nativeSetTimeout = window.setTimeout;
   var nativeClearInterval = window.clearInterval;
   var nativeClearTimeout = window.clearTimeout;
   var nativeDocAdd = Document.prototype.addEventListener;
   var nativeWinAdd = Window.prototype.addEventListener;
+
+  // Timers del shell (navbar, etc.) no se limpian al cambiar de página.
+  window.__delcoKeepTimer = function (id) {
+    if (id != null) shellTimerIds[id] = true;
+  };
 
   function $(id) {
     return document.getElementById(id);
@@ -118,16 +124,26 @@
     markPending(null);
   }
 
+  function trackTimer(kind, id) {
+    pageTimers.push({ kind: kind, id: id });
+    return id;
+  }
+
   function clearPageEffects() {
     var cleanups = (window.__delcoPageCleanup || []).splice(0);
     cleanups.forEach(function (fn) {
       try { fn(); } catch (e) { /* ignore */ }
     });
+    var kept = [];
     pageTimers.forEach(function (item) {
+      if (shellTimerIds[item.id]) {
+        kept.push(item);
+        return;
+      }
       if (item.kind === 'interval') nativeClearInterval(item.id);
       else nativeClearTimeout(item.id);
     });
-    pageTimers = [];
+    pageTimers = kept;
     pageListeners.forEach(function (item) {
       try {
         item.target.removeEventListener(item.type, item.fn, item.opts);
@@ -149,17 +165,16 @@
     document.body.style.removeProperty('padding-right');
   }
 
+  // Siempre activo: si un timer de página (p. ej. location.reload) se registra
+  // en la carga inicial, al soft-navegar se limpia y no “contamina” el resto.
+  window.setInterval = function () {
+    return trackTimer('interval', nativeSetInterval.apply(window, arguments));
+  };
+  window.setTimeout = function () {
+    return trackTimer('timeout', nativeSetTimeout.apply(window, arguments));
+  };
+
   function trapPageSideEffects() {
-    window.setInterval = function () {
-      var id = nativeSetInterval.apply(window, arguments);
-      pageTimers.push({ kind: 'interval', id: id });
-      return id;
-    };
-    window.setTimeout = function () {
-      var id = nativeSetTimeout.apply(window, arguments);
-      pageTimers.push({ kind: 'timeout', id: id });
-      return id;
-    };
     function wrapAdd(proto, nativeFn, targetHint) {
       proto.addEventListener = function (type, fn, opts) {
         if (type === 'DOMContentLoaded' || type === 'readystatechange') {
@@ -184,8 +199,6 @@
   }
 
   function untrapPageSideEffects() {
-    window.setInterval = nativeSetInterval;
-    window.setTimeout = nativeSetTimeout;
     Document.prototype.addEventListener = nativeDocAdd;
     Window.prototype.addEventListener = nativeWinAdd;
   }
