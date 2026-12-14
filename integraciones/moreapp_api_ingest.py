@@ -277,39 +277,59 @@ def ingest_formularios_recientes_si_corresponde() -> Optional[Dict[str, int]]:
 
 
 def solicitar_formularios_recientes_si_corresponde() -> Optional[Dict[str, int]]:
-    """Deja la revisión de formularios fuera de la carga de la página.
+    """Compatibilidad: en tests corre sync; en web preferir ``traer_informes_recientes``.
 
-    En pruebas corre al tiro para que la cola quede lista antes de responder.
+    Evitar llamarlo junto al poll `/sync/`: compiten por el mismo lock y en Passenger
+    el hilo background suele morir al cerrar el request.
     """
-    from web.perf_cache import _en_tests, en_segundo_plano
+    from web.perf_cache import _en_tests
 
     if _en_tests():
         return ingest_formularios_recientes_si_corresponde()
-    if not bool(getattr(settings, "MOREAPP_API_ENABLED", False)):
-        return None
-    if cache.get(_CACHE_RECIENTES) or cache.get(_LOCK_RECIENTES):
-        return None
-    en_segundo_plano(_completar_formularios_recientes)
     return None
 
 
-def _completar_formularios_recientes() -> None:
-    """Sigue con los formularios pendientes sin hacer esperar la página."""
-    for _ in range(16):
+def invalidar_cache_ingest_recientes() -> None:
+    cache.delete(_CACHE_RECIENTES)
+    cache.delete(_LOCK_RECIENTES)
+    cache.delete(_HECHOS_RECIENTES)
+
+
+def traer_informes_recientes(*, force: bool = False, pasadas: int = 3) -> Dict[str, int]:
+    """Tirada síncrona (segura en Passenger): una o más pasadas dentro del request."""
+    total = {"nuevos": 0, "omitidos": 0, "errores": 0, "formularios": 0, "pasadas": 0}
+    forzar = bool(force)
+    if not bool(getattr(settings, "MOREAPP_API_ENABLED", False)):
+        total["api_enabled"] = 0
+        return total
+    if forzar:
+        invalidar_cache_ingest_recientes()
+    tope = max(1, min(int(pasadas or 1), 8))
+    for _ in range(tope):
+        if cache.get(_CACHE_RECIENTES) and not forzar:
+            break
+        forzar = False
+        stats = ingest_formularios_recientes_si_corresponde()
+        total["pasadas"] += 1
+        if not stats:
+            if cache.get(_LOCK_RECIENTES) or cache.get(_CACHE_RECIENTES):
+                break
+            continue
+        for key in ("nuevos", "omitidos", "errores", "formularios"):
+            total[key] += int(stats.get(key) or 0)
         if cache.get(_CACHE_RECIENTES):
-            return
-        antes = list(cache.get(_HECHOS_RECIENTES) or [])
-        ingest_formularios_recientes_si_corresponde()
-        if cache.get(_CACHE_RECIENTES):
-            return
-        despues = list(cache.get(_HECHOS_RECIENTES) or [])
-        if despues == antes:
-            return
+            break
+    total["api_enabled"] = 1
+    return total
+
+
+def _ttl_quiet_recientes() -> int:
+    """Tras un ciclo completo, no reescanear todo cada pocos segundos."""
+    return max(intervalo_ingest_validacion() * 4, 120)
 
 
 def _ingest_formularios_recientes() -> Dict[str, int]:
-    from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-
+    """Secuencial (sin ThreadPool): estable con autoreload y Passenger."""
     from integraciones.moreapp_api import MoreAppApiConfigError, MoreAppApiError, list_all_forms
 
     total = {"nuevos": 0, "omitidos": 0, "errores": 0, "formularios": 0}
@@ -318,73 +338,63 @@ def _ingest_formularios_recientes() -> Dict[str, int]:
         if isinstance(form, dict) and str(form.get("id") or "").strip()
     ]
     hechos = set(cache.get(_HECHOS_RECIENTES) or [])
+    ids_activos = {
+        str(form.get("id") or "").strip()
+        for form in forms
+        if str(form.get("status") or "ACTIVE").upper() == "ACTIVE"
+    }
     pendientes = [
         form for form in forms
         if str(form.get("id") or "").strip() not in hechos
         and str(form.get("status") or "ACTIVE").upper() == "ACTIVE"
     ]
     if not pendientes:
-        cache.set(_CACHE_RECIENTES, 1, intervalo_ingest_validacion())
-        cache.delete(_HECHOS_RECIENTES)
+        quiet = _ttl_quiet_recientes()
+        cache.set(_CACHE_RECIENTES, 1, quiet)
+        if hechos:
+            cache.set(_HECHOS_RECIENTES, list(hechos), quiet)
         return total
 
     desde_ms = (time.time() - _DIAS_RECIENTES * 86400) * 1000
     inicio = time.monotonic()
     consultados = []
 
-    def _uno(form):
+    for form in pendientes:
+        if time.monotonic() - inicio > _PRESUPUESTO_RECIENTES and consultados:
+            break
         form_id = str(form.get("id") or "").strip()
         try:
-            return form, _submissions_recientes(form_id, desde_ms), None
+            items = _submissions_recientes(form_id, desde_ms)
+            error = None
         except (MoreAppApiConfigError, MoreAppApiError) as exc:
-            return form, [], exc
+            items, error = [], exc
         except Exception as exc:
-            return form, [], exc
-
-    trabajadores = min(4, max(1, len(pendientes)))
-    pool = ThreadPoolExecutor(max_workers=trabajadores)
-    try:
-        pendientes_fut = {pool.submit(_uno, form) for form in pendientes}
-        while pendientes_fut:
-            if time.monotonic() - inicio > _PRESUPUESTO_RECIENTES and consultados:
-                break
-            listos, pendientes_fut = wait(pendientes_fut, timeout=1, return_when=FIRST_COMPLETED)
-            for futuro in listos:
-                form, items, error = futuro.result()
-                form_id = str(form.get("id") or "").strip()
-                consultados.append(form_id)
-                if error is not None:
-                    logger.warning("Validación MoreApp: no se listó %s (%s)", form_id, error)
-                    total["errores"] += 1
-                    continue
-                if not items:
-                    continue
-                total["formularios"] += 1
-                stats = ingest_submission_items(
-                    items,
-                    form_name=_nombre_formulario(form),
-                    aplicar_operativo=False,
-                    max_nuevos=300,
-                    mover_inventario=False,
-                )
-                for key in ("nuevos", "omitidos", "errores"):
-                    total[key] += stats.get(key, 0)
-                if time.monotonic() - inicio > _PRESUPUESTO_RECIENTES:
-                    break
-    finally:
-        pool.shutdown(wait=False)
+            items, error = [], exc
+        consultados.append(form_id)
+        if error is not None:
+            logger.warning("Validación MoreApp: no se listó %s (%s)", form_id, error)
+            total["errores"] += 1
+            continue
+        if not items:
+            continue
+        total["formularios"] += 1
+        stats = ingest_submission_items(
+            items,
+            form_name=_nombre_formulario(form),
+            aplicar_operativo=False,
+            max_nuevos=300,
+            mover_inventario=False,
+        )
+        for key in ("nuevos", "omitidos", "errores"):
+            total[key] += stats.get(key, 0)
 
     hechos.update(consultados)
-    ids_activos = {
-        str(form.get("id") or "").strip()
-        for form in forms
-        if str(form.get("status") or "ACTIVE").upper() == "ACTIVE"
-    }
+    quiet = _ttl_quiet_recientes()
     if ids_activos and ids_activos.issubset(hechos):
-        cache.set(_CACHE_RECIENTES, 1, intervalo_ingest_validacion())
-        cache.delete(_HECHOS_RECIENTES)
+        cache.set(_CACHE_RECIENTES, 1, quiet)
+        cache.set(_HECHOS_RECIENTES, list(hechos), quiet)
     else:
-        cache.set(_HECHOS_RECIENTES, list(hechos), max(intervalo_ingest_validacion() * 4, 120))
+        cache.set(_HECHOS_RECIENTES, list(hechos), quiet)
 
     if total["nuevos"]:
         try:

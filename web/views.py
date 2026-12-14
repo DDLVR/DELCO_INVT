@@ -781,12 +781,8 @@ def validacion_moreapp_view(request):
     from web.moreapp_avisos import marcar_aviso_moreapp_visto
 
     marcar_aviso_moreapp_visto(request)
-    try:
-        from integraciones.moreapp_api_ingest import solicitar_formularios_recientes_si_corresponde
-
-        solicitar_formularios_recientes_si_corresponde()
-    except Exception:
-        pass
+    # La tirada API vive en /validacion-moreapp/sync/ (poll + Traer ahora).
+    # No lanzar background aquí: pelea el lock con /sync/ y en Passenger el hilo muere.
     from web.moreapp_avisos import (
         invalidar_caches_aviso_moreapp,
         reclasificar_informes_si_corresponde,
@@ -1090,28 +1086,47 @@ def validacion_moreapp_view(request):
     })
 
 
+def _flag_truthy(valor) -> bool:
+    return str(valor or '').strip().lower() in ('1', 'true', 'yes', 'on')
+
+
 @login_required
 @role_required(['ADMIN', 'ADMINISTRATIVO'])
-@require_http_methods(["GET"])
+@require_http_methods(["GET", "POST"])
 def validacion_moreapp_sync_view(request):
-    """Respaldo API: dispara tirada de informes recientes (fondo) y devuelve conteo actual."""
+    """Respaldo API síncrono (Passenger): trae un lote de informes y devuelve conteo."""
     from integraciones.moreapp_api_ingest import (
         intervalo_ingest_validacion,
-        solicitar_formularios_recientes_si_corresponde,
+        traer_informes_recientes,
     )
 
+    force = _flag_truthy(request.GET.get('force') or request.POST.get('force'))
+    xhr = bool(request.headers.get('X-Requested-With'))
     try:
-        solicitar_formularios_recientes_si_corresponde()
+        stats = traer_informes_recientes(force=force, pasadas=2 if force else 1) or {}
     except Exception:
-        logger.exception('Fallo al solicitar informes MoreApp para validación')
+        logger.exception('Fallo al traer informes MoreApp para validación')
+        stats = {'nuevos': 0, 'errores': 1}
     contadores = _contadores_pendientes_moreapp(request.user)
-    return JsonResponse({
+    payload = {
         'ok': True,
         'por_validar': int(contadores.get('por_validar') or 0),
         'llegaron_hoy': int(contadores.get('llegaron_hoy') or 0),
+        'nuevos': int(stats.get('nuevos') or 0),
+        'errores': int(stats.get('errores') or 0),
         'intervalo': intervalo_ingest_validacion(),
         'api_enabled': bool(getattr(settings, 'MOREAPP_API_ENABLED', False)),
-    })
+        'force': force,
+    }
+    if request.method == 'POST' and not xhr:
+        if payload['nuevos']:
+            messages.success(request, f'Se trajeron {payload["nuevos"]} informe(s) nuevos desde MoreApp.')
+        elif not payload['api_enabled']:
+            messages.warning(request, 'MOREAPP_API_ENABLED está apagado en el servidor; no se puede tirar por API.')
+        else:
+            messages.info(request, 'No había informes nuevos en esta pasada. Vuelve a pulsar si faltan formularios.')
+        return redirect('validacion_moreapp')
+    return JsonResponse(payload)
 
 
 @login_required
