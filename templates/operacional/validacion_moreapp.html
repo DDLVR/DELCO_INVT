@@ -231,3 +231,46 @@
   </div>
 </div>
 {% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+  var syncUrl = '{% url "validacion_moreapp_sync" %}';
+  var segundos = Number({{ validacion_ingest_seconds|default:25 }}) || 25;
+  if (segundos < 15) segundos = 15;
+  var basePorValidar = Number({{ contadores.por_validar|default:0 }}) || 0;
+  var inFlight = false;
+
+  function consultar() {
+    if (document.hidden || inFlight) return;
+    inFlight = true;
+    fetch(syncUrl, { credentials: 'same-origin', headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } })
+      .then(function (resp) { return resp.json(); })
+      .then(function (data) {
+        if (!data || !data.ok) return;
+        var actual = Number(data.por_validar || 0);
+        if (actual > basePorValidar) {
+          basePorValidar = actual;
+          if (typeof window.delcoVisit === 'function') {
+            window.delcoVisit(window.location.href);
+          } else {
+            window.location.reload();
+          }
+        }
+      })
+      .catch(function () { /* silencioso */ })
+      .then(function () { inFlight = false; });
+  }
+
+  var timer = window.setInterval(consultar, segundos * 1000);
+  if (typeof window.__delcoKeepTimer !== 'function') {
+    /* en soft-nav se limpia al salir de la página */
+  }
+  if (window.__delcoPageCleanup) {
+    window.__delcoPageCleanup.push(function () { window.clearInterval(timer); });
+  } else {
+    window.__delcoPageCleanup = [function () { window.clearInterval(timer); }];
+  }
+})();
+</script>
+{% endblock %}

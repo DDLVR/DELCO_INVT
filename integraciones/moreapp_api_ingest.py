@@ -204,6 +204,17 @@ _PAGINAS_RECIENTES = 6
 _PRESUPUESTO_RECIENTES = 20.0
 
 
+def intervalo_ingest_validacion() -> int:
+    """Segundos entre tiradas de informes recientes (respaldo API; no confundir con tareas=20s)."""
+    try:
+        segundos = int(getattr(settings, "MOREAPP_VALIDACION_INGEST_SECONDS", 25) or 25)
+    except (TypeError, ValueError):
+        segundos = 25
+    if segundos < 15:
+        segundos = 15
+    return segundos
+
+
 def _nombre_formulario(form: Dict[str, Any]) -> str:
     meta = form.get("meta") if isinstance(form.get("meta"), dict) else {}
     return str(meta.get("name") or form.get("name") or form.get("id") or "").strip()
@@ -313,7 +324,7 @@ def _ingest_formularios_recientes() -> Dict[str, int]:
         and str(form.get("status") or "ACTIVE").upper() == "ACTIVE"
     ]
     if not pendientes:
-        cache.set(_CACHE_RECIENTES, 1, 180)
+        cache.set(_CACHE_RECIENTES, 1, intervalo_ingest_validacion())
         cache.delete(_HECHOS_RECIENTES)
         return total
 
@@ -370,10 +381,10 @@ def _ingest_formularios_recientes() -> Dict[str, int]:
         if str(form.get("status") or "ACTIVE").upper() == "ACTIVE"
     }
     if ids_activos and ids_activos.issubset(hechos):
-        cache.set(_CACHE_RECIENTES, 1, 180)
+        cache.set(_CACHE_RECIENTES, 1, intervalo_ingest_validacion())
         cache.delete(_HECHOS_RECIENTES)
     else:
-        cache.set(_HECHOS_RECIENTES, list(hechos), 600)
+        cache.set(_HECHOS_RECIENTES, list(hechos), max(intervalo_ingest_validacion() * 4, 120))
 
     if total["nuevos"]:
         try:

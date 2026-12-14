@@ -1086,6 +1086,31 @@ def validacion_moreapp_view(request):
         'descarga_estado': descarga_estado,
         'descarga_desde': descarga_desde,
         'descarga_hasta': descarga_hasta,
+        'validacion_ingest_seconds': int(getattr(settings, 'MOREAPP_VALIDACION_INGEST_SECONDS', 25) or 25),
+    })
+
+
+@login_required
+@role_required(['ADMIN', 'ADMINISTRATIVO'])
+@require_http_methods(["GET"])
+def validacion_moreapp_sync_view(request):
+    """Respaldo API: dispara tirada de informes recientes (fondo) y devuelve conteo actual."""
+    from integraciones.moreapp_api_ingest import (
+        intervalo_ingest_validacion,
+        solicitar_formularios_recientes_si_corresponde,
+    )
+
+    try:
+        solicitar_formularios_recientes_si_corresponde()
+    except Exception:
+        logger.exception('Fallo al solicitar informes MoreApp para validación')
+    contadores = _contadores_pendientes_moreapp(request.user)
+    return JsonResponse({
+        'ok': True,
+        'por_validar': int(contadores.get('por_validar') or 0),
+        'llegaron_hoy': int(contadores.get('llegaron_hoy') or 0),
+        'intervalo': intervalo_ingest_validacion(),
+        'api_enabled': bool(getattr(settings, 'MOREAPP_API_ENABLED', False)),
     })
 
 
@@ -5564,37 +5589,41 @@ def movimientos_importar_moreapp_webhook(request):
     from inventario.models import MovimientoInventario, MovimientoItem
     from django.conf import settings
     from django.db.models import Q
+    from integraciones.moreapp_webhook import (
+        autorizar_webhook_moreapp,
+        resolver_payload_submission,
+    )
     
     try:
-        # Seguridad webhook: secreto obligatorio (fail-closed)
-        expected_secret = str(getattr(settings, 'MOREAPP_WEBHOOK_SECRET', '') or '').strip()
-        if not expected_secret:
-            logger.error('MOREAPP_WEBHOOK_SECRET no configurado; webhook rechazado')
-            return JsonResponse({'success': False, 'error': 'Webhook no autorizado'}, status=403)
-        provided_secret = (request.headers.get('X-MoreApp-Secret', '') or '').strip()
-        auth_header = (request.headers.get('Authorization', '') or '').strip()
-        if not provided_secret and auth_header.lower().startswith('bearer '):
-            provided_secret = auth_header[7:].strip()
-        if not provided_secret or not hmac.compare_digest(provided_secret, expected_secret):
+        # Firma oficial MoreApp-Signature o secreto legacy X-MoreApp-Secret / Bearer
+        if not autorizar_webhook_moreapp(request):
             return JsonResponse({'success': False, 'error': 'Webhook no autorizado'}, status=403)
 
         # Parsear datos JSON de MoreApp (sin loguear headers/body con secretos)
         data = json.loads(request.body)
-        form_name = data.get('form_name', data.get('formName', ''))
-        submission_id = data.get('registrationId', data.get('submission_id', ''))
+        form_name = data.get('form_name', data.get('formName', '')) if isinstance(data, dict) else ''
+        submission_id = ''
+        if isinstance(data, dict):
+            submission_id = (
+                data.get('registrationId')
+                or data.get('submission_id')
+                or data.get('submissionId')
+                or data.get('id')
+                or ''
+            )
         logger.info(
             'Webhook MoreApp recibido form_name=%s submission_id=%s',
             form_name,
             submission_id,
         )
 
-        # Modo principal: procesamiento en tiempo real del payload oficial MoreApp.
+        # Modo principal: evento submission.* → registro IntegracionMoreApp
         if getattr(settings, 'MOREAPP_WEBHOOK_REALTIME_ENABLED', True):
-            required_keys = {'id', 'info', 'meta', 'data'}
-            if isinstance(data, dict) and required_keys.issubset(set(data.keys())):
+            payload, motivo = resolver_payload_submission(data)
+            if payload is not None:
                 from integraciones.reader import procesar_payload_moreapp
 
-                res = procesar_payload_moreapp(data, ruta_context='webhook')
+                res = procesar_payload_moreapp(payload, ruta_context='webhook')
                 ok = res.get('resultado') in ('nuevo', 'duplicado')
                 status = 200 if ok else 400
                 return JsonResponse(
@@ -5604,9 +5633,21 @@ def movimientos_importar_moreapp_webhook(request):
                         'submission_id': res.get('submission_id'),
                         'alerta': bool(res.get('alerta')),
                         'message': res.get('mensaje', ''),
+                        'origen': motivo,
                     },
                     status=status,
                 )
+            # Eventos no-submission (user.added, export.*, etc.): 200 para no desactivar el webhook
+            if motivo.startswith('Evento ignorado'):
+                return JsonResponse(
+                    {'success': True, 'ignored': True, 'message': motivo},
+                    status=200,
+                )
+            logger.warning('Webhook MoreApp sin submission usable: %s', motivo)
+            return JsonResponse(
+                {'success': False, 'error': motivo, 'ignored': False},
+                status=422,
+            )
         
         logger.info(f"Formulario: {form_name}")
         logger.info(f"Submission ID: {submission_id}")

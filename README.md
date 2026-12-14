@@ -231,7 +231,7 @@ Si se omite, el HTML nuevo (git pull) se ve con CSS viejo: el modal «Importar c
 - Sesión con timeout absoluto (`AbsoluteSessionTimeoutMiddleware`)
 - Auditoría consultable en `/auditoria/`
 - **Secretos solo en el servidor** (Passenger o archivo `.env`; nunca en Git): `SECRET_KEY`, `DB_*`, `MOREAPP_WEBHOOK_SECRET` — ver `.env.example`
-- Webhook `/api/moreapp-webhook/` exige secreto (`X-MoreApp-Secret` o `Authorization: Bearer …`); sin secreto → 403
+- Webhook `/api/moreapp-webhook/` valida `MoreApp-Signature` (oficial) o legado `X-MoreApp-Secret` / `Authorization: Bearer …`; sin auth válida → 403
 - `/media/` y `/registros/evidencias/` requieren sesión autenticada
 - En producción la app **no arranca** si faltan esas variables (evita quedar expuesto sin querer)
 

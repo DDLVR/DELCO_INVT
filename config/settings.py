@@ -232,9 +232,13 @@ MOREAPP_WEBHOOK_REALTIME_ENABLED = os.getenv('MOREAPP_WEBHOOK_REALTIME_ENABLED',
 MOREAPP_AUTO_SYNC_ENABLED = os.getenv('MOREAPP_AUTO_SYNC_ENABLED', 'false').strip().lower() == 'true'
 MOREAPP_AUTO_SYNC_INTERVAL_SECONDS = int(os.getenv('MOREAPP_AUTO_SYNC_INTERVAL_SECONDS', '300'))
 # Consulta automática del estado COMPLETED de tareas asignadas (MoreApp REST).
+# Ojo: esto NO trae formularios/informes; solo actualiza estado de tareas.
 MOREAPP_TAREAS_AUTO_SYNC_SECONDS = int(os.getenv('MOREAPP_TAREAS_AUTO_SYNC_SECONDS', '20'))
 # Tope blando del sync AJAX (segundos). Bajo el límite del proxy para evitar Internal Error.
 MOREAPP_TAREAS_SYNC_BUDGET_SECONDS = float(os.getenv('MOREAPP_TAREAS_SYNC_BUDGET_SECONDS', '20') or 20)
+# Cada cuánto (s) se puede volver a pedir informes recientes a la API al abrir/consultar validación.
+# El webhook (/api/moreapp-webhook/) sigue siendo inmediato; esto es el respaldo por API.
+MOREAPP_VALIDACION_INGEST_SECONDS = int(os.getenv('MOREAPP_VALIDACION_INGEST_SECONDS', '25') or 25)
 # 0 = sin recarga automática de página (la API / AJAX reemplazan el F5 periódico).
 MOREAPP_AUTO_REFRESH_SECONDS = int(os.getenv('MOREAPP_AUTO_REFRESH_SECONDS', '0'))
 # Oculto hasta nuevo aviso: Tareas MoreApp es el flujo operativo. true para reactivar menú/dashboard.

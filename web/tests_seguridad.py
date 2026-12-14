@@ -43,9 +43,31 @@ class WebhookSeguridadTests(TestCase):
 			content_type='application/json',
 			HTTP_X_MOREAPP_SECRET='test-webhook-secret',
 		)
-		# Auth OK: no 403. Payload inválido → 400 (legacy) de negocio.
+		# Auth OK: no 403. Sin submission usable → 422 (ya no cae al legacy de inventario).
 		self.assertNotEqual(resp.status_code, 403)
-		self.assertEqual(resp.status_code, 400)
+		self.assertEqual(resp.status_code, 422)
+
+	def test_webhook_acepta_firma_oficial_moreapp(self):
+		import hashlib
+		import hmac
+		import json
+		import time
+
+		body = json.dumps({'type': 'user.added', 'id': 'evt-1'})
+		ts = str(int(time.time()))
+		digest = hmac.new(
+			b'test-webhook-secret',
+			f'{ts}.{body}'.encode('utf-8'),
+			hashlib.sha256,
+		).hexdigest()
+		resp = self.client.post(
+			reverse('movimientos_webhook_moreapp'),
+			data=body,
+			content_type='application/json',
+			HTTP_MOREAPP_SIGNATURE=f't={ts}, v1={digest}',
+		)
+		self.assertEqual(resp.status_code, 200)
+		self.assertTrue(resp.json().get('ignored'))
 
 	@override_settings(MOREAPP_WEBHOOK_SECRET='')
 	def test_webhook_sin_config_responde_403(self):

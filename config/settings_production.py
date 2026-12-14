@@ -159,6 +159,8 @@ MOREAPP_FIRST_SCAN_TAIL = int(os.environ.get('MOREAPP_FIRST_SCAN_TAIL', '25'))
 MOREAPP_INCREMENTAL_LOOKBACK = int(os.environ.get('MOREAPP_INCREMENTAL_LOOKBACK', '1'))
 MOREAPP_AUTO_SYNC_ENABLED = os.environ.get('MOREAPP_AUTO_SYNC_ENABLED', 'false').strip().lower() == 'true'
 MOREAPP_AUTO_REFRESH_SECONDS = int(os.environ.get('MOREAPP_AUTO_REFRESH_SECONDS', '0') or 0)
+# Respaldo API para cola de validación (webhook = inmediato). Mínimo práctico ~20–25 s.
+MOREAPP_VALIDACION_INGEST_SECONDS = int(os.environ.get('MOREAPP_VALIDACION_INGEST_SECONDS', '25') or 25)
 
 CACHES = {
     'default': {
