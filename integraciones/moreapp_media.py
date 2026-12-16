@@ -231,13 +231,15 @@ def _media_subdir(submission_id: str) -> str:
 
 def _copiar_a_media(src_path: str, submission_id: str) -> Tuple[str, str]:
     """Copia imagen a MEDIA_ROOT/moreapp_fotos/<submission>/ y retorna (relpath, media_url)."""
+    from integraciones.moreapp_resilience import copiar_atomico
+
     rel_dir = _media_subdir(submission_id)
     dest_dir = os.path.join(str(settings.MEDIA_ROOT), rel_dir)
     os.makedirs(dest_dir, exist_ok=True)
     nombre = os.path.basename(src_path)
     dest_path = os.path.join(dest_dir, nombre)
     if not os.path.exists(dest_path):
-        shutil.copy2(src_path, dest_path)
+        copiar_atomico(src_path, dest_path)
     rel = f'{rel_dir.replace(os.sep, "/")}/{nombre}'
     media_url = f'{settings.MEDIA_URL.rstrip("/")}/{rel}'
     return rel, media_url
@@ -299,11 +301,69 @@ def asociar_archivos_locales(
     return fotos
 
 
+def materializar_fotos_desde_api(
+    fotos: List[Dict[str, Any]],
+    submission_id: str,
+    max_archivos: int = 12,
+) -> List[Dict[str, Any]]:
+    """Descarga evidencias gridfs vía API REST a MEDIA_ROOT (ciclo API / Traer ahora).
+
+    Aislado por archivo: un fallo no detiene el lote ni deja .partial a medias.
+    """
+    if not fotos or not submission_id:
+        return fotos or []
+    if not bool(getattr(settings, 'MOREAPP_API_ENABLED', False)):
+        return fotos
+
+    from integraciones.moreapp_api import MoreAppApiConfigError, MoreAppApiError, download_registration_file
+    from integraciones.moreapp_resilience import escribir_atomico
+
+    pendientes = 0
+    for foto in fotos:
+        if pendientes >= max(1, int(max_archivos or 1)):
+            break
+        if foto.get('disponible') or not foto.get('gridfs_id'):
+            continue
+        file_id = str(foto.get('gridfs_id') or '').strip()
+        if not file_id:
+            continue
+        try:
+            # Reintentos viven en moreapp_api._request_raw (MOREAPP_API_RETRIES).
+            archivo = download_registration_file(file_id)
+            content = archivo.get('content') or b''
+            if not content:
+                foto['error_descarga'] = 'contenido vacío'
+                continue
+            nombre = str(archivo.get('filename') or f'{file_id}.jpg').strip() or f'{file_id}.jpg'
+            nombre = os.path.basename(nombre)
+            rel_dir = _media_subdir(submission_id)
+            dest_dir = os.path.join(str(settings.MEDIA_ROOT), rel_dir)
+            os.makedirs(dest_dir, exist_ok=True)
+            dest_path = os.path.join(dest_dir, nombre)
+            if not os.path.exists(dest_path):
+                escribir_atomico(dest_path, content)
+            rel = f'{rel_dir.replace(os.sep, "/")}/{nombre}'
+            foto['ruta_local'] = rel
+            foto['media_url'] = f'{settings.MEDIA_URL.rstrip("/")}/{rel}'
+            foto['nombre_archivo'] = nombre
+            foto['disponible'] = True
+            foto.pop('error_descarga', None)
+            pendientes += 1
+        except (MoreAppApiConfigError, MoreAppApiError) as exc:
+            foto['error_descarga'] = str(exc)[:240]
+            logger.warning('No se descargó evidencia %s (%s)', file_id, exc)
+        except Exception as exc:
+            foto['error_descarga'] = str(exc)[:240]
+            logger.exception('Fallo al materializar evidencia %s', file_id)
+    return fotos
+
+
 def enriquecer_datos_media(
     datos_norm: Dict[str, Any],
     payload: Dict[str, Any],
     ruta_carpeta: str = '',
     submission_id: str = '',
+    materializar_media: bool = False,
 ) -> Dict[str, Any]:
     """Agrega geo + fotos a datos_procesados."""
     out = dict(datos_norm or {})
@@ -315,6 +375,8 @@ def enriquecer_datos_media(
 
     fotos = extraer_fotos_desde_payload(payload or {})
     fotos = asociar_archivos_locales(fotos, ruta_carpeta or '', submission_id or '')
+    if materializar_media:
+        fotos = materializar_fotos_desde_api(fotos, submission_id or '')
     out['fotos'] = fotos
     out['fotos_disponibles'] = sum(1 for f in fotos if f.get('disponible'))
     out['fotos_total'] = len(fotos)

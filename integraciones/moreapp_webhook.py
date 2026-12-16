@@ -64,12 +64,16 @@ def verificar_firma_moreapp(raw_body: bytes, signature_header: str, secret: str)
     return hmac.compare_digest(esperado, v1)
 
 
-def autorizar_webhook_moreapp(request) -> bool:
-    """Acepta firma oficial MoreApp-Signature o el secreto legacy (header/Bearer)."""
+def evaluar_autorizacion_webhook(request) -> Tuple[bool, int, str]:
+    """Evalúa auth del webhook.
+
+    Returns:
+        (ok, http_status, mensaje). Si falla: 403 sin config, 401 credenciales inválidas.
+    """
     secret = _secreto_webhook()
     if not secret:
         logger.error("MOREAPP_WEBHOOK_SECRET no configurado; webhook rechazado")
-        return False
+        return False, 403, "Webhook no configurado"
 
     sig = (
         request.headers.get("MoreApp-Signature")
@@ -77,15 +81,21 @@ def autorizar_webhook_moreapp(request) -> bool:
         or ""
     ).strip()
     if sig and verificar_firma_moreapp(request.body or b"", sig, secret):
-        return True
+        return True, 200, ""
 
     provided = (request.headers.get("X-MoreApp-Secret", "") or "").strip()
     auth_header = (request.headers.get("Authorization", "") or "").strip()
     if not provided and auth_header.lower().startswith("bearer "):
         provided = auth_header[7:].strip()
     if provided and hmac.compare_digest(provided, secret):
-        return True
-    return False
+        return True, 200, ""
+    return False, 401, "Webhook no autorizado"
+
+
+def autorizar_webhook_moreapp(request) -> bool:
+    """Acepta firma oficial MoreApp-Signature o el secreto legacy (header/Bearer)."""
+    ok, _status, _msg = evaluar_autorizacion_webhook(request)
+    return ok
 
 
 def es_payload_submission(data: Any) -> bool:

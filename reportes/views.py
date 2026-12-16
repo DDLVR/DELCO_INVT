@@ -70,13 +70,7 @@ def reportes_hub_view(request):
 
     from integraciones.moreapp_formularios_views import contexto_formularios_asignados
 
-    try:
-        from integraciones.moreapp_api_ingest import ingest_asignados_si_corresponde
-        from web.perf_cache import en_segundo_plano
-
-        en_segundo_plano(lambda: ingest_asignados_si_corresponde(aplicar_operativo=False))
-    except Exception:
-        pass
+    # Hub de reportes: solo MySQL; sync vía receptor / botón Sincronizar.
 
     ve_todos = getattr(request.user, 'rol', '') == 'ADMIN'
     context = contexto_formularios_asignados(request, todos=ve_todos)

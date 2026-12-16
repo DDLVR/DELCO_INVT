@@ -19,22 +19,22 @@ Usuario = get_user_model()
 
 @override_settings(MOREAPP_WEBHOOK_SECRET='test-webhook-secret')
 class WebhookSeguridadTests(TestCase):
-	def test_webhook_sin_secreto_responde_403(self):
+	def test_webhook_sin_secreto_responde_401(self):
 		resp = self.client.post(
 			reverse('movimientos_webhook_moreapp'),
 			data='{}',
 			content_type='application/json',
 		)
-		self.assertEqual(resp.status_code, 403)
+		self.assertEqual(resp.status_code, 401)
 
-	def test_webhook_con_secreto_invalido_responde_403(self):
+	def test_webhook_con_secreto_invalido_responde_401(self):
 		resp = self.client.post(
 			reverse('movimientos_webhook_moreapp'),
 			data='{}',
 			content_type='application/json',
 			HTTP_X_MOREAPP_SECRET='wrong',
 		)
-		self.assertEqual(resp.status_code, 403)
+		self.assertEqual(resp.status_code, 401)
 
 	def test_webhook_con_secreto_valido_pasa_auth(self):
 		resp = self.client.post(
@@ -43,8 +43,8 @@ class WebhookSeguridadTests(TestCase):
 			content_type='application/json',
 			HTTP_X_MOREAPP_SECRET='test-webhook-secret',
 		)
-		# Auth OK: no 403. Sin submission usable → 422 (ya no cae al legacy de inventario).
-		self.assertNotEqual(resp.status_code, 403)
+		# Auth OK: no 401/403. Sin submission usable → 422 (ya no cae al legacy de inventario).
+		self.assertNotIn(resp.status_code, (401, 403))
 		self.assertEqual(resp.status_code, 422)
 
 	def test_webhook_acepta_firma_oficial_moreapp(self):

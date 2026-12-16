@@ -1,4 +1,8 @@
-"""Estado operativo MoreApp para UI y cron (Puntos PDF 6 y 8)."""
+"""Estado operativo MoreApp para UI y cron (Puntos PDF 6 y 8).
+
+Persiste el resumen de sync en BD (MoreAppSyncControl) y refleja en cache
+para lecturas rápidas en el mismo worker.
+"""
 
 from __future__ import annotations
 
@@ -18,21 +22,137 @@ _ORIGEN_AMIGABLE = {
     'cron': 'automática del servidor',
     'auto': 'automática al navegar',
     'comando': 'desde el servidor',
+    'api_ingest': 'vía API MoreApp',
+    'webhook': 'vía webhook',
 }
 
 
+def _payload_desde_control(ctrl) -> Dict[str, Any]:
+    detalle = ctrl.detalle if isinstance(getattr(ctrl, 'detalle', None), dict) else {}
+    ts = ''
+    if getattr(ctrl, 'fecha_sync', None):
+        ts = ctrl.fecha_sync.isoformat()
+    return {
+        'origen': str(getattr(ctrl, 'origen', '') or detalle.get('origen') or ''),
+        'ts': ts or str(detalle.get('ts') or ''),
+        'estado': str(getattr(ctrl, 'estado', '') or ''),
+        'ultimo_error': str(getattr(ctrl, 'ultimo_error', '') or ''),
+        'base_dir': str(detalle.get('base_dir') or ''),
+        'nuevos': int(detalle.get('nuevos') or 0),
+        'duplicados': int(detalle.get('duplicados') or 0),
+        'alertas': int(detalle.get('alertas') or 0),
+        'errores': int(detalle.get('errores') or 0),
+        'omitidos': int(detalle.get('omitidos') or 0),
+        'carpetas_revisadas': int(detalle.get('carpetas_revisadas') or 0),
+        'incompleto': bool(detalle.get('incompleto')),
+        'motivo_corte': str(detalle.get('motivo_corte') or ''),
+        'modo': str(detalle.get('modo') or ''),
+    }
+
+
+def _leer_ultimo_sync() -> Dict[str, Any]:
+    """Preferir BD; si no hay fila, caer al cache (compatibilidad)."""
+    try:
+        from integraciones.models import MoreAppSyncControl
+
+        ctrl = MoreAppSyncControl.objects.filter(clave=MoreAppSyncControl.CLAVE_DEFAULT).first()
+        if ctrl is not None:
+            return _payload_desde_control(ctrl)
+    except Exception:
+        pass
+    cached = cache.get(CACHE_LAST_SYNC)
+    return cached if isinstance(cached, dict) else {}
+
+
+def marcar_sync_estado(
+    estado: str,
+    *,
+    origen: str = '',
+    error: str = '',
+) -> None:
+    """Marca en_cola / corriendo / error sin cerrar un ciclo completo de stats."""
+    from integraciones.models import MoreAppSyncControl
+
+    estado = (estado or '').strip().lower()
+    permitidos = {
+        MoreAppSyncControl.ESTADO_EN_COLA,
+        MoreAppSyncControl.ESTADO_CORRIENDO,
+        MoreAppSyncControl.ESTADO_OK,
+        MoreAppSyncControl.ESTADO_ERROR,
+    }
+    if estado not in permitidos:
+        return
+
+    ahora = timezone.now()
+    try:
+        ctrl, _created = MoreAppSyncControl.objects.get_or_create(
+            clave=MoreAppSyncControl.CLAVE_DEFAULT,
+            defaults={
+                'estado': estado,
+                'origen': origen or '',
+                'fecha_sync': ahora,
+                'ultimo_error': (error or '')[:4000],
+                'detalle': {},
+            },
+        )
+        if not _created:
+            ctrl.estado = estado
+            if origen:
+                ctrl.origen = origen
+            ctrl.fecha_sync = ahora
+            if error or estado == MoreAppSyncControl.ESTADO_ERROR:
+                ctrl.ultimo_error = (error or '')[:4000]
+            elif estado != MoreAppSyncControl.ESTADO_ERROR:
+                ctrl.ultimo_error = ''
+            ctrl.save(
+                update_fields=[
+                    'estado',
+                    'origen',
+                    'fecha_sync',
+                    'ultimo_error',
+                    'actualizado_en',
+                ]
+            )
+        cache.set(CACHE_LAST_SYNC, _payload_desde_control(ctrl), timeout=60 * 60 * 24 * 14)
+    except Exception:
+        # No tumbar sync por fallo de control; cache como respaldo suave.
+        cached = cache.get(CACHE_LAST_SYNC)
+        prev = dict(cached) if isinstance(cached, dict) else {}
+        prev.update({
+            'estado': estado,
+            'origen': origen or prev.get('origen') or '',
+            'ts': ahora.isoformat(),
+            'ultimo_error': (error or '')[:4000] if error or estado == 'error' else '',
+        })
+        cache.set(CACHE_LAST_SYNC, prev, timeout=60 * 60 * 24 * 14)
+
+
 def registrar_resultado_sync(stats: Optional[Dict[str, Any]], origen: str = 'manual') -> None:
-    """Guarda un resumen de la última sincronización (manual o cron)."""
+    """Guarda un resumen de la última sincronización (manual o cron) en BD + cache."""
     if not isinstance(stats, dict):
         return
+    errores = int(stats.get('errores') or 0)
+    estado = 'error' if errores > 0 else 'ok'
+    mensaje_error = ''
+    if errores > 0:
+        detalle_err = stats.get('detalle') if isinstance(stats.get('detalle'), list) else []
+        for item in detalle_err:
+            if isinstance(item, dict) and str(item.get('resultado', '')).lower() == 'error':
+                mensaje_error = str(item.get('mensaje') or '')[:4000]
+                break
+        if not mensaje_error:
+            mensaje_error = 'Sync con %d error(es)' % errores
+
     payload = {
         'origen': origen,
         'ts': timezone.now().isoformat(),
+        'estado': estado,
+        'ultimo_error': mensaje_error,
         'base_dir': stats.get('base_dir') or '',
         'nuevos': int(stats.get('nuevos') or 0),
         'duplicados': int(stats.get('duplicados') or 0),
         'alertas': int(stats.get('alertas') or 0),
-        'errores': int(stats.get('errores') or 0),
+        'errores': errores,
         'omitidos': int(stats.get('omitidos') or 0),
         'carpetas_revisadas': int(stats.get('carpetas_revisadas') or 0),
         'incompleto': bool(stats.get('incompleto')),
@@ -40,6 +160,54 @@ def registrar_resultado_sync(stats: Optional[Dict[str, Any]], origen: str = 'man
         'modo': str(stats.get('modo') or ''),
     }
     cache.set(CACHE_LAST_SYNC, payload, timeout=60 * 60 * 24 * 14)
+
+    try:
+        from integraciones.models import MoreAppSyncControl
+
+        ahora = timezone.now()
+        detalle = {
+            'base_dir': payload['base_dir'],
+            'nuevos': payload['nuevos'],
+            'duplicados': payload['duplicados'],
+            'alertas': payload['alertas'],
+            'errores': payload['errores'],
+            'omitidos': payload['omitidos'],
+            'carpetas_revisadas': payload['carpetas_revisadas'],
+            'incompleto': payload['incompleto'],
+            'motivo_corte': payload['motivo_corte'],
+            'modo': payload['modo'],
+            'ts': payload['ts'],
+            'origen': origen,
+        }
+        ctrl, _created = MoreAppSyncControl.objects.get_or_create(
+            clave=MoreAppSyncControl.CLAVE_DEFAULT,
+            defaults={
+                'estado': estado,
+                'origen': origen,
+                'fecha_sync': ahora,
+                'ultimo_error': mensaje_error,
+                'detalle': detalle,
+            },
+        )
+        if not _created:
+            ctrl.estado = estado
+            ctrl.origen = origen
+            ctrl.fecha_sync = ahora
+            ctrl.ultimo_error = mensaje_error
+            ctrl.detalle = detalle
+            ctrl.save(
+                update_fields=[
+                    'estado',
+                    'origen',
+                    'fecha_sync',
+                    'ultimo_error',
+                    'detalle',
+                    'actualizado_en',
+                ]
+            )
+    except Exception:
+        pass
+
     from web.moreapp_avisos import invalidar_caches_aviso_moreapp
 
     invalidar_caches_aviso_moreapp()
@@ -85,7 +253,7 @@ def construir_ops_status_moreapp() -> Dict[str, Any]:
         estado_carpeta = 'faltante'
         estado_carpeta_texto = 'Falta la carpeta de informes (avisar a soporte)'
 
-    ultimo = cache.get(CACHE_LAST_SYNC) or {}
+    ultimo = _leer_ultimo_sync()
     origen_raw = str(ultimo.get('origen') or '')
     origen_texto = _ORIGEN_AMIGABLE.get(origen_raw, 'del sistema')
     ts_texto = _formato_fecha_local(str(ultimo.get('ts') or ''))
@@ -109,6 +277,19 @@ def construir_ops_status_moreapp() -> Dict[str, Any]:
     except Exception:
         ultimo_registro = None
 
+    sync_estado = str(ultimo.get('estado') or '')
+    from integraciones.models import MoreAppSyncControl
+
+    sync_fase = MoreAppSyncControl.clasificar_estado(sync_estado)
+    # Textos para operador / poll: no confundir reposo (ok|error) con «idle».
+    _fase_texto = {
+        'espera': 'En espera / reintento (en_cola)',
+        'curso': 'Sincronizando (corriendo)',
+        'exito': 'Última sync OK (reposo)',
+        'fallo': 'Última sync con error (reposo)',
+        'desconocido': 'Estado de sync desconocido',
+    }
+
     return {
         'base_dir': base,
         'dir_existe': dir_existe,
@@ -123,5 +304,13 @@ def construir_ops_status_moreapp() -> Dict[str, Any]:
         'ultimo_sync': ultimo,
         'ultimo_sync_origen_texto': origen_texto,
         'ultimo_sync_fecha_texto': ts_texto,
+        'sync_estado': sync_estado,
+        'sync_fase': sync_fase,
+        'sync_fase_texto': _fase_texto.get(sync_fase, _fase_texto['desconocido']),
+        'sync_activo': MoreAppSyncControl.es_activo(sync_estado),
+        'sync_final': MoreAppSyncControl.es_terminal(sync_estado),
+        'sync_ok': sync_estado == MoreAppSyncControl.ESTADO_OK,
+        'sync_error': sync_estado == MoreAppSyncControl.ESTADO_ERROR,
+        'sync_ultimo_error': str(ultimo.get('ultimo_error') or ''),
         'ultimo_registro': ultimo_registro,
     }

@@ -230,10 +230,27 @@ Si se omite, el HTML nuevo (git pull) se ve con CSS viejo: el modal «Importar c
 - Roles limitan vistas y acciones sensibles (exportación de clientes: ADMIN / ADMINISTRATIVO / GERENCIA / AUDITOR)
 - Sesión con timeout absoluto (`AbsoluteSessionTimeoutMiddleware`)
 - Auditoría consultable en `/auditoria/`
-- **Secretos solo en el servidor** (Passenger o archivo `.env`; nunca en Git): `SECRET_KEY`, `DB_*`, `MOREAPP_WEBHOOK_SECRET` — ver `.env.example`
+- **Secretos solo en el servidor** (Passenger o archivo `.env`; nunca en Git): `SECRET_KEY`, `DB_*`, `MOREAPP_WEBHOOK_SECRET`, `INTERNAL_API_TOKEN` — ver `.env.example`
 - Webhook `/api/moreapp-webhook/` valida `MoreApp-Signature` (oficial) o legado `X-MoreApp-Secret` / `Authorization: Bearer …`; sin auth válida → 403
+- Endpoints internos `/api/internal/moreapp/*` exigen header `X-Internal-Token` (= `INTERNAL_API_TOKEN`)
 - `/media/` y `/registros/evidencias/` requieren sesión autenticada
 - En producción la app **no arranca** si faltan esas variables (evita quedar expuesto sin querer)
+
+### Receptor MoreApp (proceso aparte de Passenger)
+
+Para que el ciclo API (~25s) y la revisión FTPS no ralenticen la web:
+
+1. En `.env` (web y servicio): `MOREAPP_RECEPTOR_ENABLED=true` + `INTERNAL_API_TOKEN=…`
+2. Arrancar el servicio continuo (Terminal / Always-On del hosting), misma carpeta y venv:
+
+```bash
+python manage.py correr_receptor_moreapp
+# opcional: también HTTP webhook+internos en ese proceso
+python manage.py correr_receptor_moreapp --http --host 0.0.0.0 --port 8765
+```
+
+3. Alternativa WSGI dedicada: `receptor_wsgi.py` (segunda Python App) con `MOREAPP_RECEPTOR_PROCESS=1`.
+4. Disparo manual máquina-a-máquina: `POST /api/internal/moreapp/sync-api/` o `…/sync-ftps/` con `X-Internal-Token`.
 
 ### Cómo configurar secretos en Hostingplus
 
@@ -251,6 +268,8 @@ Las mismas claves (`SECRET_KEY`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `MOREAPP_W
 | `SECRET_KEY` | Única; generar con `python -c "import secrets; print(secrets.token_urlsafe(50))"` |
 | `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Las de cPanel → MySQL |
 | `MOREAPP_WEBHOOK_SECRET` | Mismo valor en MoreApp |
+| `INTERNAL_API_TOKEN` | Header `X-Internal-Token` en `/api/internal/moreapp/*` |
+| `MOREAPP_RECEPTOR_ENABLED` | `true` si el ciclo corre en proceso aparte |
 | `ALLOWED_HOSTS` / `CSRF_TRUSTED_ORIGINS` | Dominio de producción |
 | `DEBUG` | `False` |
 

@@ -91,7 +91,11 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
-ROOT_URLCONF = 'config.urls'
+# Proceso receptor (receptor_wsgi / correr_receptor_moreapp --http): solo webhook + internos.
+if os.getenv('MOREAPP_RECEPTOR_PROCESS', '').strip().lower() in ('1', 'true', 'yes', 'on'):
+    ROOT_URLCONF = 'config.urls_receptor'
+else:
+    ROOT_URLCONF = 'config.urls'
 
 TEMPLATES = [
     {
@@ -239,6 +243,22 @@ MOREAPP_TAREAS_SYNC_BUDGET_SECONDS = float(os.getenv('MOREAPP_TAREAS_SYNC_BUDGET
 # Cada cuánto (s) se puede volver a pedir informes recientes a la API al abrir/consultar validación.
 # El webhook (/api/moreapp-webhook/) sigue siendo inmediato; esto es el respaldo por API.
 MOREAPP_VALIDACION_INGEST_SECONDS = int(os.getenv('MOREAPP_VALIDACION_INGEST_SECONDS', '25') or 25)
+# Receptor continuo (fuera de Passenger): ciclos API/FTPS en proceso aparte.
+MOREAPP_RECEPTOR_ENABLED = os.getenv('MOREAPP_RECEPTOR_ENABLED', 'false').strip().lower() == 'true'
+MOREAPP_RECEPTOR_FTPS_SECONDS = int(os.getenv('MOREAPP_RECEPTOR_FTPS_SECONDS', '300') or 300)
+MOREAPP_RECEPTOR_HTTP_HOST = os.getenv('MOREAPP_RECEPTOR_HTTP_HOST', '127.0.0.1').strip() or '127.0.0.1'
+MOREAPP_RECEPTOR_HTTP_PORT = int(os.getenv('MOREAPP_RECEPTOR_HTTP_PORT', '8765') or 8765)
+# Token para /api/internal/moreapp/* (header X-Internal-Token). Vacío = endpoints internos 503.
+INTERNAL_API_TOKEN = os.getenv('INTERNAL_API_TOKEN', '').strip()
+# URL base del receptor (si vacío: http://MOREAPP_RECEPTOR_HTTP_HOST:PORT).
+MOREAPP_RECEPTOR_INTERNAL_URL = os.getenv('MOREAPP_RECEPTOR_INTERNAL_URL', '').strip()
+# Timeout corto al avisar al receptor desde la web (botones Sincronizar / Traer ahora).
+MOREAPP_DISPARO_TIMEOUT_SECONDS = float(os.getenv('MOREAPP_DISPARO_TIMEOUT_SECONDS', '1.5') or 1.5)
+# corriendo sin avance → reencolar (segundos).
+MOREAPP_SYNC_STALE_SECONDS = int(os.getenv('MOREAPP_SYNC_STALE_SECONDS', '900') or 900)
+# Poll UI «Sincronizando…»: intervalo y tope.
+MOREAPP_SYNC_POLL_INTERVAL_MS = int(os.getenv('MOREAPP_SYNC_POLL_INTERVAL_MS', '2500') or 2500)
+MOREAPP_SYNC_POLL_MAX_SECONDS = int(os.getenv('MOREAPP_SYNC_POLL_MAX_SECONDS', '90') or 90)
 # 0 = sin recarga automática de página (la API / AJAX reemplazan el F5 periódico).
 MOREAPP_AUTO_REFRESH_SECONDS = int(os.getenv('MOREAPP_AUTO_REFRESH_SECONDS', '0'))
 # Oculto hasta nuevo aviso: Tareas MoreApp es el flujo operativo. true para reactivar menú/dashboard.
@@ -278,8 +298,12 @@ MOREAPP_API_BASE_URL = os.getenv('MOREAPP_API_BASE_URL', 'https://api.moreapp.co
 MOREAPP_API_KEY = os.getenv('MOREAPP_API_KEY', '').strip()
 MOREAPP_CUSTOMER_ID = os.getenv('MOREAPP_CUSTOMER_ID', '').strip()
 MOREAPP_API_TIMEOUT_SECONDS = int(os.getenv('MOREAPP_API_TIMEOUT_SECONDS', '20'))
+# Reintentos acotados ante 5xx/timeouts de MoreApp (0–4; total intentos = 1 + retries).
+MOREAPP_API_RETRIES = int(os.getenv('MOREAPP_API_RETRIES', '2') or 2)
+# Timeout de conexión/login FTPS (descarga por archivo aislada).
+FTPS_TIMEOUT_SECONDS = int(os.getenv('FTPS_TIMEOUT_SECONDS', '30') or 30)
 
-# Ejemplo (usa TUS datos reales):
+# FTPS externo / registros (origen de red distinto a webhook/API MoreApp):
 # FTPS_HOST=ftp.tuservidor.com
 # FTPS_PORT=21
 # FTPS_USERNAME=tu_usuario

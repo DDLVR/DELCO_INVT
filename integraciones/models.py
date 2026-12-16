@@ -366,3 +366,80 @@ class MoreAppTareaAlerta(models.Model):
 
     def __str__(self):
         return "%s · %s" % (self.tipo, self.tarea_id)
+
+
+class MoreAppSyncControl(models.Model):
+    """Estado persistente de la última sincronización MoreApp / FTPS externo.
+
+    Una fila por clave (singleton). No hay estado «idle»: el reposo tras un ciclo
+    es siempre un terminal ``ok`` (éxito) o ``error`` (fallo). La UI y el poll
+    distinguen:
+
+    - ``en_cola``: espera / reintento (pedido pendiente; p. ej. aviso ≤1.5s falló).
+    - ``corriendo``: sync en curso.
+    - ``ok``: terminal — última sync terminó bien (reposo).
+    - ``error``: terminal — última sync falló (reposo; se puede reencolar).
+
+    ``en_cola`` y ``corriendo`` son activos (sincronizando=True). ``ok``/``error``
+    son finales (sync_final=True).
+    """
+
+    CLAVE_DEFAULT = "moreapp"
+    ESTADO_EN_COLA = "en_cola"
+    ESTADO_CORRIENDO = "corriendo"
+    ESTADO_OK = "ok"
+    ESTADO_ERROR = "error"
+    ESTADO_CHOICES = [
+        (ESTADO_EN_COLA, "En cola"),
+        (ESTADO_CORRIENDO, "Corriendo"),
+        (ESTADO_OK, "OK"),
+        (ESTADO_ERROR, "Error"),
+    ]
+    ESTADOS_ACTIVOS = (ESTADO_EN_COLA, ESTADO_CORRIENDO)
+    ESTADOS_TERMINALES = (ESTADO_OK, ESTADO_ERROR)
+
+    clave = models.CharField(max_length=32, unique=True, default=CLAVE_DEFAULT)
+    estado = models.CharField(
+        max_length=20,
+        choices=ESTADO_CHOICES,
+        default=ESTADO_OK,
+        db_index=True,
+    )
+    origen = models.CharField(max_length=40, blank=True, default="")
+    fecha_sync = models.DateTimeField(null=True, blank=True)
+    ultimo_error = models.TextField(blank=True, default="")
+    detalle = models.JSONField(default=dict, blank=True)
+    actualizado_en = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Control sync MoreApp"
+        verbose_name_plural = "Control sync MoreApp"
+
+    def __str__(self):
+        return "%s · %s" % (self.clave, self.estado)
+
+    @classmethod
+    def clasificar_estado(cls, estado: str) -> str:
+        """Fase legible para operador / poll UI.
+
+        Returns:
+            ``espera`` | ``curso`` | ``exito`` | ``fallo`` | ``desconocido``
+        """
+        valor = (estado or "").strip().lower()
+        if valor == cls.ESTADO_EN_COLA:
+            return "espera"  # en cola / reintentar
+        if valor == cls.ESTADO_CORRIENDO:
+            return "curso"
+        if valor == cls.ESTADO_OK:
+            return "exito"
+        if valor == cls.ESTADO_ERROR:
+            return "fallo"
+        return "desconocido"
+
+    @classmethod
+    def es_activo(cls, estado: str) -> bool:
+        return (estado or "").strip().lower() in cls.ESTADOS_ACTIVOS
+
+    @classmethod
+    def es_terminal(cls, estado: str) -> bool:
+        return (estado or "").strip().lower() in cls.ESTADOS_TERMINALES

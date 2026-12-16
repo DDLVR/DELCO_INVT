@@ -125,6 +125,8 @@ def ingest_submission_items(
                 payload,
                 ruta_context="api",
                 aplicar_operativo=mueve_inventario,
+                # Ciclo API / Traer ahora: evidencias a MEDIA_ROOT.
+                materializar_media=not ya_existe,
             )
         except Exception:
             logger.exception("Ingesta MoreApp API falló id=%s", sid)

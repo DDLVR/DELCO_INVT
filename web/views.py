@@ -441,26 +441,10 @@ def dashboard_view(request):
         'ordenes_habilitadas': _ordenes_trabajo_habilitadas(),
     }
     
-    # ADMIN y ADMINISTRATIVO: Vista general de todo
+    # ADMIN y ADMINISTRATIVO: solo MySQL al abrir (sync/receptor fuera de Passenger).
     if rol in ['ADMIN', 'ADMINISTRATIVO']:
         from django.core.cache import cache
-        from web.perf_cache import _en_tests, en_segundo_plano
 
-        def _sync_moreapp_fondo():
-            stats = _ejecutar_autosync_moreapp_si_corresponde()
-            if stats and int(stats.get('nuevos') or 0) > 0:
-                cache.set('moreapp:nuevos_aviso', int(stats['nuevos']), 300)
-            try:
-                from integraciones.moreapp_tareas_ciclo import sincronizar_tareas_si_corresponde
-
-                sincronizar_tareas_si_corresponde()
-            except Exception:
-                logger.exception('Fallo al actualizar estado de tareas MoreApp')
-
-        if _en_tests():
-            _sync_moreapp_fondo()
-        else:
-            en_segundo_plano(_sync_moreapp_fondo)
         sync_nuevos = cache.get('moreapp:nuevos_aviso')
         if sync_nuevos:
             cache.delete('moreapp:nuevos_aviso')
@@ -1083,6 +1067,7 @@ def validacion_moreapp_view(request):
         'descarga_desde': descarga_desde,
         'descarga_hasta': descarga_hasta,
         'validacion_ingest_seconds': int(getattr(settings, 'MOREAPP_VALIDACION_INGEST_SECONDS', 25) or 25),
+        'receptor_enabled': bool(getattr(settings, 'MOREAPP_RECEPTOR_ENABLED', False)),
     })
 
 
@@ -1094,37 +1079,57 @@ def _flag_truthy(valor) -> bool:
 @role_required(['ADMIN', 'ADMINISTRATIVO'])
 @require_http_methods(["GET", "POST"])
 def validacion_moreapp_sync_view(request):
-    """Respaldo API síncrono (Passenger): trae un lote de informes y devuelve conteo."""
-    from integraciones.moreapp_api_ingest import (
-        intervalo_ingest_validacion,
-        traer_informes_recientes,
-    )
+    """GET: solo contadores MySQL. POST force: dispara sync al receptor sin bloquear."""
+    from integraciones.moreapp_api_ingest import intervalo_ingest_validacion
+    from web.moreapp_ops import construir_ops_status_moreapp
+
+    from integraciones.moreapp_disparo import poll_config_ui
 
     force = _flag_truthy(request.GET.get('force') or request.POST.get('force'))
     xhr = bool(request.headers.get('X-Requested-With'))
-    try:
-        stats = traer_informes_recientes(force=force, pasadas=2 if force else 1) or {}
-    except Exception:
-        logger.exception('Fallo al traer informes MoreApp para validación')
-        stats = {'nuevos': 0, 'errores': 1}
+    receptor = bool(getattr(settings, 'MOREAPP_RECEPTOR_ENABLED', False))
+    ops = construir_ops_status_moreapp()
+    sync_estado = str(ops.get('sync_estado') or '')
+    poll = poll_config_ui()
+
+    disparo = None
+    if request.method == 'POST' and force:
+        from integraciones.moreapp_disparo import CANAL_API, disparar_sync_urgente
+
+        disparo = disparar_sync_urgente(CANAL_API, origen='manual_web', force=True)
+        if disparo.get('poll'):
+            poll = disparo['poll']
+        sync_estado = 'en_cola' if disparo.get('sincronizando') else sync_estado
+
     contadores = _contadores_pendientes_moreapp(request.user)
+    # Reposo ≠ idle: terminales son ok (éxito) o error (fallo); activos en_cola/corriendo.
+    final = bool(ops.get('sync_final')) if 'sync_final' in ops else sync_estado in ('ok', 'error')
+    sync_fase = str(ops.get('sync_fase') or '')
+    if disparo and disparo.get('sincronizando'):
+        sync_fase = 'espera'
     payload = {
         'ok': True,
         'por_validar': int(contadores.get('por_validar') or 0),
         'llegaron_hoy': int(contadores.get('llegaron_hoy') or 0),
-        'nuevos': int(stats.get('nuevos') or 0),
-        'errores': int(stats.get('errores') or 0),
+        'nuevos': 0,
+        'errores': 0,
         'intervalo': intervalo_ingest_validacion(),
         'api_enabled': bool(getattr(settings, 'MOREAPP_API_ENABLED', False)),
+        'receptor_enabled': receptor,
         'force': force,
+        'sincronizando': sync_estado in ('en_cola', 'corriendo'),
+        'sync_estado': sync_estado,
+        'sync_fase': sync_fase,
+        'sync_fase_texto': str(ops.get('sync_fase_texto') or ''),
+        'sync_final': final,
+        'sync_ok': sync_estado == 'ok',
+        'sync_error': sync_estado == 'error',
+        'sync_ultimo_error': str(ops.get('sync_ultimo_error') or ''),
+        'poll': poll,
+        'disparo': disparo,
     }
     if request.method == 'POST' and not xhr:
-        if payload['nuevos']:
-            messages.success(request, f'Se trajeron {payload["nuevos"]} informe(s) nuevos desde MoreApp.')
-        elif not payload['api_enabled']:
-            messages.warning(request, 'MOREAPP_API_ENABLED está apagado en el servidor; no se puede tirar por API.')
-        else:
-            messages.info(request, 'No había informes nuevos en esta pasada. Vuelve a pulsar si faltan formularios.')
+        messages.info(request, 'Sincronizando… Los informes aparecerán en la cola al completar.')
         return redirect('validacion_moreapp')
     return JsonResponse(payload)
 
@@ -1263,22 +1268,65 @@ def moreapp_marcar_revision_view(request, pk):
         messages.error(request, 'El informe todavía no está completo. Se puede validar cuando llegue completo.')
         return redirect('reportes_moreapp_detalle', pk=pk)
 
+    from django.db import transaction
+
     estado_anterior = registro.estado_revision
-    registro.estado_revision = nuevo_estado
-    update_fields = ['estado_revision', 'revisado_por', 'revisado_nombre', 'fecha_revision']
-    if nuevo_estado in ('REVISADO', 'DESCARTADO'):
-        registro.revisado_por = request.user
-        registro.revisado_nombre = _nombre_cuenta_usuario(request.user)
-        registro.fecha_revision = timezone.now()
-    else:
-        registro.revisado_por = None
-        registro.revisado_nombre = ''
-        registro.fecha_revision = None
-    registro.save(update_fields=update_fields)
+    operativo_msg = ''
+
+    try:
+        with transaction.atomic():
+            registro.estado_revision = nuevo_estado
+            update_fields = [
+                'estado_revision',
+                'revisado_por',
+                'revisado_nombre',
+                'fecha_revision',
+            ]
+            if nuevo_estado in ('REVISADO', 'DESCARTADO'):
+                registro.revisado_por = request.user
+                registro.revisado_nombre = _nombre_cuenta_usuario(request.user)
+                registro.fecha_revision = timezone.now()
+            else:
+                registro.revisado_por = None
+                registro.revisado_nombre = ''
+                registro.fecha_revision = None
+            registro.save(update_fields=update_fields)
+
+            # REVISADO + inventario/ficha atómicos; rollback si falla cualquier paso.
+            if nuevo_estado == 'REVISADO' and estado_anterior != 'REVISADO':
+                from integraciones.reader import reprocesar_registro_moreapp
+
+                resultado_op = reprocesar_registro_moreapp(registro) or {}
+                if resultado_op.get('fatal'):
+                    raise ValueError(
+                        resultado_op.get('message')
+                        or 'No se pudo aplicar inventario/ficha'
+                    )
+                if resultado_op.get('message'):
+                    operativo_msg = str(resultado_op.get('message'))
+    except Exception as exc:
+        # Rollback ya aplicado por atomic(); 422 = fallo de negocio, no 500.
+        logger.warning(
+            'Fallo atómico al validar MoreApp id=%s (rollback): %s',
+            pk,
+            exc,
+        )
+        registro.refresh_from_db(fields=['estado_revision'])
+        err = (
+            'No se pudo validar: falló la actualización de inventario/ficha. '
+            'El informe sigue en %s.' % (registro.get_estado_revision_display(),)
+        )
+        if es_ajax:
+            return JsonResponse({'success': False, 'error': err}, status=422)
+        messages.error(request, err)
+        return redirect('reportes_moreapp_detalle', pk=pk)
+
     invalidar_caches_aviso_moreapp()
     if nuevo_estado == 'REVISADO':
         motivo = 'Validación administrativa del informe MoreApp'
         mensaje = f'Informe validado por {registro.revisado_nombre}.'
+        if operativo_msg:
+            mensaje = f'{mensaje} {operativo_msg}'
     elif nuevo_estado == 'DESCARTADO':
         motivo = 'Informe MoreApp descartado en la validación administrativa'
         mensaje = f'Informe descartado por {registro.revisado_nombre}.'
@@ -1311,6 +1359,7 @@ def moreapp_marcar_revision_view(request, pk):
         'estado_anterior': estado_anterior,
         'estado_revision_display': dict(IntegracionMoreApp.ESTADO_REVISION_CHOICES).get(nuevo_estado, nuevo_estado),
         'contadores': _contadores_pendientes_moreapp(request.user),
+        'operativo_msg': operativo_msg,
     })
 
 
@@ -5590,262 +5639,15 @@ def movimientos_historial_equipo_view(request):
 @csrf_exempt
 @require_http_methods(["POST"])
 def movimientos_importar_moreapp_webhook(request):
-    """
-    Webhook para recibir datos de MoreApp en TIEMPO REAL
-    
-    Este endpoint es llamado automáticamente por MoreApp cuando un 
-    técnico completa un formulario en terreno.
-    
-    Según TDR punto 6: "La información registrada en MoreApp debe ser 
-    incorporada automáticamente en la base de datos central"
-    
-    NO requiere polling ni descargas manuales - es instantáneo.
-    """
-    from inventario.models import MovimientoInventario, MovimientoItem
-    from django.conf import settings
-    from django.db.models import Q
-    from integraciones.moreapp_webhook import (
-        autorizar_webhook_moreapp,
-        resolver_payload_submission,
-    )
-    
+    """Webhook MoreApp: auth + cola PENDIENTE/CON_ADVERTENCIA + respuesta rápida."""
+    from integraciones.moreapp_canales import procesar_webhook_moreapp
+
     try:
-        # Firma oficial MoreApp-Signature o secreto legacy X-MoreApp-Secret / Bearer
-        if not autorizar_webhook_moreapp(request):
-            return JsonResponse({'success': False, 'error': 'Webhook no autorizado'}, status=403)
+        return procesar_webhook_moreapp(request)
+    except Exception:
+        logger.exception('Error procesando webhook MoreApp')
+        return JsonResponse({'success': False, 'error': 'Error interno'}, status=500)
 
-        # Parsear datos JSON de MoreApp (sin loguear headers/body con secretos)
-        data = json.loads(request.body)
-        form_name = data.get('form_name', data.get('formName', '')) if isinstance(data, dict) else ''
-        submission_id = ''
-        if isinstance(data, dict):
-            submission_id = (
-                data.get('registrationId')
-                or data.get('submission_id')
-                or data.get('submissionId')
-                or data.get('id')
-                or ''
-            )
-        logger.info(
-            'Webhook MoreApp recibido form_name=%s submission_id=%s',
-            form_name,
-            submission_id,
-        )
-
-        # Modo principal: evento submission.* → registro IntegracionMoreApp
-        if getattr(settings, 'MOREAPP_WEBHOOK_REALTIME_ENABLED', True):
-            payload, motivo = resolver_payload_submission(data)
-            if payload is not None:
-                from integraciones.reader import procesar_payload_moreapp
-
-                res = procesar_payload_moreapp(payload, ruta_context='webhook')
-                ok = res.get('resultado') in ('nuevo', 'duplicado')
-                status = 200 if ok else 400
-                return JsonResponse(
-                    {
-                        'success': ok,
-                        'resultado': res.get('resultado'),
-                        'submission_id': res.get('submission_id'),
-                        'alerta': bool(res.get('alerta')),
-                        'message': res.get('mensaje', ''),
-                        'origen': motivo,
-                    },
-                    status=status,
-                )
-            # Eventos no-submission (user.added, export.*, etc.): 200 para no desactivar el webhook
-            if motivo.startswith('Evento ignorado'):
-                return JsonResponse(
-                    {'success': True, 'ignored': True, 'message': motivo},
-                    status=200,
-                )
-            logger.warning('Webhook MoreApp sin submission usable: %s', motivo)
-            return JsonResponse(
-                {'success': False, 'error': motivo, 'ignored': False},
-                status=422,
-            )
-        
-        logger.info(f"Formulario: {form_name}")
-        logger.info(f"Submission ID: {submission_id}")
-
-        # Fallback legado: payload simplificado como movimiento de inventario
-        logger.info("Procesando como MOVIMIENTO DE INVENTARIO (fallback legacy)")
-        
-        # Extraer información del formulario
-        tipo_trabajo = data.get('tipo', 'ENTREGA')
-        fecha_str = data.get('fecha', datetime.now().isoformat())
-        responsable_rut = data.get('tecnico_rut', '')
-        tecnico_nombre = (
-            data.get('tecnico_nombre')
-            or data.get('tecnico')
-            or data.get('tecnico_responsable')
-            or data.get('tecnicoResponsable')
-            or ''
-        )
-        observacion = data.get('observaciones', '')
-        ot_numero = data.get('numero_ot', '')
-        origen_nombre = data.get('origen', 'BODEGA')
-        destino_nombre = data.get('destino', 'TERRENO')
-        
-        # Validar tipo de movimiento
-        tipos_validos = dict(MovimientoInventario.TIPO_CHOICES).keys()
-        if tipo_trabajo not in tipos_validos:
-            return JsonResponse({
-                'success': False,
-                'error': f'Tipo de movimiento inválido: {tipo_trabajo}'
-            }, status=400)
-        
-        # Buscar responsable
-        from usuarios.models import Usuario
-        responsable = None
-        if responsable_rut:
-            try:
-                responsable = Usuario.objects.get(rut=responsable_rut)
-            except Usuario.DoesNotExist:
-                logger.warning(f"RUT no encontrado: {responsable_rut}")
-
-        # Fallback por nombre técnico recibido en registro MoreApp
-        if not responsable and tecnico_nombre:
-            nombre_norm = str(tecnico_nombre).strip()
-            responsable = Usuario.objects.filter(rol='TECNICO', is_active=True, nombre_interno__iexact=nombre_norm).first()
-            if not responsable:
-                responsable = Usuario.objects.filter(rol='TECNICO', is_active=True, nombre_interno__icontains=nombre_norm).first()
-            if not responsable:
-                tokens = [t for t in nombre_norm.split() if len(t) >= 3]
-                for token in tokens:
-                    responsable = Usuario.objects.filter(rol='TECNICO', is_active=True, nombre__icontains=token).first()
-                    if responsable:
-                        break
-                    responsable = Usuario.objects.filter(rol='TECNICO', is_active=True, apellido__icontains=token).first()
-                    if responsable:
-                        break
-        
-        # Si no hay responsable, usar el primero disponible o crear uno genérico
-        if not responsable:
-            responsable = Usuario.objects.filter(rol='TECNICO').first()
-            if not responsable:
-                # Fallback: usar primer admin
-                responsable = Usuario.objects.filter(rol='ADMIN').first()
-            if not responsable:
-                return JsonResponse({
-                    'success': False,
-                    'error': 'No se encontró ningún usuario válido en el sistema'
-                }, status=500)
-        
-        referencia_ot = str(ot_numero or '').strip()
-        
-        # Crear/obtener ubicaciones
-        origen, _ = Ubicacion.objects.get_or_create(
-            nombre=origen_nombre,
-            defaults={'tipo': 'BODEGA'}
-        )
-        destino, _ = Ubicacion.objects.get_or_create(
-            nombre=destino_nombre,
-            defaults={'tipo': 'INSTALACION'}
-        )
-        
-        # Crear movimiento
-        movimiento = MovimientoInventario.objects.create(
-            tipo=tipo_trabajo,
-            origen_sistema='MOREAPP',
-            origen=origen,
-            destino=destino,
-            responsable=responsable,
-            referencia_ot=referencia_ot,
-            observacion=f"Registrado desde MoreApp (webhook)\n{observacion}"
-        )
-
-        # Procesar equipos
-        items_creados = 0
-        errores_equipos = []
-        equipos_data = data.get('equipos', [])
-        
-        for equipo_data in equipos_data:
-            tipo_eq = equipo_data.get('tipo', 'MEDIDOR')
-            identificador = equipo_data.get('identificador', '')
-            
-            if not identificador:
-                continue
-            
-            # Buscar equipo en base de datos
-            equipo_obj = None
-            
-            if tipo_eq == 'MEDIDOR':
-                try:
-                    equipo_obj = Medidor.objects.filter(serie__iexact=identificador).first()
-                    if not equipo_obj:
-                        raise Medidor.DoesNotExist
-                except (Medidor.DoesNotExist, Exception):
-                    errores_equipos.append(f"Medidor {identificador} no encontrado")
-                    continue
-            elif tipo_eq == 'SIM':
-                try:
-                    equipo_obj = SimCard.objects.filter(
-                        Q(imei__iexact=identificador)
-                        | Q(abonado__iexact=identificador)
-                        | Q(direccion_ip__iexact=identificador)
-                        | Q(ip_fija__iexact=identificador)
-                    ).first()
-                    if not equipo_obj:
-                        raise SimCard.DoesNotExist
-                except (SimCard.DoesNotExist, Exception):
-                    errores_equipos.append(f"SIM {identificador} no encontrada")
-                    continue
-            elif tipo_eq == 'MODEM':
-                try:
-                    equipo_obj = Modem.objects.filter(
-                        Q(serie__iexact=identificador)
-                        | Q(imei__iexact=identificador)
-                    ).first()
-                    if not equipo_obj:
-                        raise Modem.DoesNotExist
-                except (Modem.DoesNotExist, Exception):
-                    errores_equipos.append(f"Módem {identificador} no encontrado")
-                    continue
-            
-            # Crear item si se encontró el equipo
-            if equipo_obj:
-                item_kwargs = {
-                    'movimiento': movimiento,
-                    'tipo_equipo': tipo_eq,
-                    'cantidad': 1
-                }
-                
-                if tipo_eq == 'MEDIDOR':
-                    item_kwargs['medidor'] = equipo_obj
-                elif tipo_eq == 'SIM':
-                    item_kwargs['simcard'] = equipo_obj
-                elif tipo_eq == 'MODEM':
-                    item_kwargs['modem'] = equipo_obj
-                
-                MovimientoItem.objects.create(**item_kwargs)
-                items_creados += 1
-        
-        # Respuesta exitosa
-        logger.info(f"Movimiento #{movimiento.id} creado con {items_creados} items")
-        
-        payload = {
-            'success': True,
-            'movimiento_id': movimiento.id,
-            'items_creados': items_creados,
-            'errores': errores_equipos if errores_equipos else None,
-            'message': 'Movimiento registrado exitosamente'
-        }
-        if errores_equipos:
-            payload['message'] = f'Movimiento registrado con observaciones: {len(errores_equipos)} equipo(s) no encontrado(s)'
-        return JsonResponse(payload)
-        
-    except json.JSONDecodeError:
-        logger.error("Error al parsear JSON del webhook MoreApp")
-        return JsonResponse({
-            'success': False,
-            'error': 'Formato JSON inválido'
-        }, status=400)
-    except Exception as e:
-        logger.error(f"Error procesando webhook MoreApp: {str(e)}\n{traceback.format_exc()}")
-        return JsonResponse({
-            'success': False,
-            'error': 'Error interno',
-        }, status=500)
 
 
 @login_required
@@ -5891,17 +5693,18 @@ ROLES_REPORTES_GESTION = ('ADMIN', 'ADMINISTRATIVO')
 
 
 def _ejecutar_autosync_moreapp_si_corresponde():
-    """Ejecuta lectura automática MoreApp en intervalos para evitar depender solo del botón manual.
+    """Autosync FTPS/carpetas en intervalos; misma lógica que el botón Sincronizar.
 
-    Returns:
-        dict | None: estadísticas de leer_carpetas() si corrió, o None si se omitió/falló.
+    Si el receptor continuo está activo, Passenger no ejecuta este trabajo.
     """
+    if getattr(settings, 'MOREAPP_RECEPTOR_ENABLED', False):
+        return None
     if not getattr(settings, 'MOREAPP_AUTO_SYNC_ENABLED', True):
         return None
 
     from django.core.cache import cache
     from django.utils import timezone
-    from integraciones.reader import leer_carpetas
+    from integraciones.moreapp_canales import sincronizar_ftps_carpetas
 
     intervalo = int(getattr(settings, 'MOREAPP_AUTO_SYNC_INTERVAL_SECONDS', 300) or 300)
     if intervalo < 30:
@@ -5913,23 +5716,13 @@ def _ejecutar_autosync_moreapp_si_corresponde():
     if ultimo_ts and (ahora_ts - float(ultimo_ts)) < intervalo:
         return None
 
-    # Throttle simple para evitar múltiples ejecuciones simultáneas entre requests.
     cache.set(key, ahora_ts, timeout=intervalo)
     try:
-        max_segundos = getattr(settings, 'MOREAPP_WEB_SYNC_MAX_SEGUNDOS', 30)
-        max_archivos = getattr(settings, 'MOREAPP_WEB_SYNC_MAX_ARCHIVOS', 40)
-        skip_dup = getattr(settings, 'MOREAPP_WEB_SKIP_DUPLICATE_REPROCESS', True)
-        stats = leer_carpetas(
-            reprocesar_duplicados=not skip_dup,
-            max_archivos=max_archivos,
-            max_segundos=max_segundos,
+        return sincronizar_ftps_carpetas(
+            origen='auto',
+            max_segundos=getattr(settings, 'MOREAPP_WEB_SYNC_MAX_SEGUNDOS', 30),
+            max_archivos=getattr(settings, 'MOREAPP_WEB_SYNC_MAX_ARCHIVOS', 40),
         )
-        # Siempre refrescar caches de pendientes/avisos tras un ciclo de sync
-        # (aunque no haya "nuevos", puede haber reprocesos que cambien revisión).
-        from web.moreapp_ops import registrar_resultado_sync
-
-        registrar_resultado_sync(stats or {}, origen='auto')
-        return stats
     except Exception:
         logger.exception('Fallo en autosincronización MoreApp')
         return None
@@ -6628,13 +6421,7 @@ def reportes_moreapp_list(request):
 
     from integraciones.moreapp_formularios_views import contexto_formularios_asignados
 
-    try:
-        from integraciones.moreapp_api_ingest import ingest_asignados_si_corresponde
-        from web.perf_cache import en_segundo_plano
-
-        en_segundo_plano(lambda: ingest_asignados_si_corresponde(aplicar_operativo=False))
-    except Exception:
-        pass
+    # Abrir reportes = solo MySQL; no llamar API MoreApp aquí.
 
     ve_todos = request.user.rol in ROLES_REPORTES_LECTURA
     context = contexto_formularios_asignados(request, todos=ve_todos)
@@ -6671,8 +6458,7 @@ def reportes_moreapp_informes_list(request):
         messages.error(request, 'No tienes permiso para acceder a Reportes.')
         return redirect('dashboard')
 
-    # Autosync solo si MOREAPP_AUTO_SYNC_ENABLED=true (off por defecto en producción)
-    _ejecutar_autosync_moreapp_si_corresponde()
+    # Solo MySQL al abrir; sync vía receptor / botón.
 
     qs_base = IntegracionMoreApp.objects.filter(eliminado=False).order_by('-fecha_recepcion')
 
@@ -6989,8 +6775,8 @@ def reportes_moreapp_detalle(request, pk):
 
 @login_required
 def reportes_moreapp_sincronizar(request):
-    """Dispara la sincronización manual desde el navegador."""
-    from integraciones.reader import leer_carpetas
+    """Dispara sync FTPS al receptor (respuesta rápida; no espera la descarga)."""
+    from integraciones.moreapp_disparo import CANAL_FTPS, disparar_sync_urgente
 
     if request.user.rol not in ROLES_REPORTES_GESTION:
         messages.error(request, 'No tienes permiso.')
@@ -6999,104 +6785,34 @@ def reportes_moreapp_sincronizar(request):
     if request.method != 'POST':
         return redirect('reportes_moreapp_list')
 
-    try:
-        max_segundos = getattr(settings, 'MOREAPP_WEB_SYNC_MAX_SEGUNDOS', 35)
-        max_archivos = getattr(settings, 'MOREAPP_WEB_SYNC_MAX_ARCHIVOS', 60)
-        skip_dup = getattr(settings, 'MOREAPP_WEB_SKIP_DUPLICATE_REPROCESS', True)
-        stats = leer_carpetas(
-            reprocesar_duplicados=not skip_dup,
-            max_archivos=max_archivos,
-            max_segundos=max_segundos,
-        )
-    except Exception as exc:
-        logger.exception('Sincronización MoreApp falló de forma no controlada')
-        messages.error(
-            request,
-            f'La sincronización falló: {exc}. Revisa el log del servidor e intenta de nuevo.',
-        )
-        return redirect('reportes_moreapp_list')
+    xhr = bool(request.headers.get('X-Requested-With'))
+    disparo = disparar_sync_urgente(CANAL_FTPS, origen='manual_web', force=False)
+    if xhr:
+        from web.moreapp_ops import construir_ops_status_moreapp
 
-    if not isinstance(stats, dict):
-        messages.warning(request, 'Sincronización finalizó sin estadísticas.')
-        return redirect('reportes_moreapp_list')
+        ops = construir_ops_status_moreapp()
+        estado = str(ops.get('sync_estado') or 'en_cola')
+        return JsonResponse({
+            'ok': True,
+            'accepted': bool(disparo.get('accepted')),
+            'sincronizando': bool(disparo.get('sincronizando')),
+            'reutilizado': bool(disparo.get('reutilizado')),
+            'via': disparo.get('via'),
+            'sync_estado': estado,
+            'sync_final': estado in ('ok', 'error'),
+            'sync_ok': estado == 'ok',
+            'sync_error': estado == 'error',
+            'sync_ultimo_error': str(ops.get('sync_ultimo_error') or ''),
+            'poll': disparo.get('poll') or {},
+            'message': disparo.get('message') or 'Sincronizando…',
+        })
 
-    from web.moreapp_ops import registrar_resultado_sync
-    registrar_resultado_sync(stats, origen='manual_web')
-
-    detalle = stats.get('detalle', []) or []
-    errores_detalle = [d for d in detalle if str(d.get('resultado', '')).lower() == 'error']
-    bloqueos_detalle = [
-        d for d in detalle
-        if 'BLOQUEO_OPERATIVO' in str(d.get('mensaje', ''))
-        or 'ALERTA_CRITICA' in str(d.get('mensaje', ''))
-        or 'pendientes operativos' in str(d.get('mensaje', '')).lower()
-    ]
-
-    messages.success(
-        request,
-        f'Sincronización completada — Nuevos: {stats.get("nuevos", 0)} | '
-        f'Duplicados: {stats.get("duplicados", 0)} | '
-        f'Alertas: {stats.get("alertas", 0)} | '
-        f'Errores: {stats.get("errores", 0)} | '
-        f'Revisados: {stats.get("carpetas_revisadas", 0)}'
-    )
-
-    if stats.get('incompleto'):
-        messages.warning(
-            request,
-            'Sincronización parcial por límite de tiempo/archivos del hosting'
-            + (f' ({stats.get("motivo_corte")})' if stats.get('motivo_corte') else '')
-            + '. Vuelve a pulsar Sincronizar para continuar con el resto.',
-        )
-
-    sync_detalle = None
-
-    if errores_detalle:
-        lineas_error = []
-        for e in errores_detalle[:8]:
-            lineas_error.extend(_humanizar_mensaje_sync_moreapp(str(e.get('mensaje', '') or 'Error sin detalle')))
-        if not lineas_error:
-            lineas_error = [str(e.get('mensaje', 'Error sin detalle'))[:160] for e in errores_detalle[:5]]
-        sync_detalle = {
-            'tipo': 'error',
-            'titulo': f'Se detectaron {len(errores_detalle)} error(es) al sincronizar',
-            'items': lineas_error[:12],
-        }
-        messages.error(
-            request,
-            f'Se detectaron {len(errores_detalle)} error(es) en la sincronización. Revisa el detalle en esta página.',
-        )
-
-    if bloqueos_detalle:
-        lineas_bloqueo = []
-        for b in bloqueos_detalle[:10]:
-            lineas_bloqueo.extend(_humanizar_mensaje_sync_moreapp(str(b.get('mensaje', '') or '')))
-        if not lineas_bloqueo:
-            lineas_bloqueo = ['Revisión operativa requerida en uno o más informes MoreApp.']
-        if sync_detalle:
-            sync_detalle['items'] = (sync_detalle.get('items') or []) + lineas_bloqueo
-            sync_detalle['items'] = sync_detalle['items'][:18]
-            sync_detalle['titulo'] = (
-                f'Se detectaron problemas al sincronizar '
-                f'({len(errores_detalle)} error(es), {len(bloqueos_detalle)} alerta(s))'
-            )
-            if sync_detalle['tipo'] != 'error':
-                sync_detalle['tipo'] = 'warning'
-        else:
-            sync_detalle = {
-                'tipo': 'warning',
-                'titulo': f'Se detectaron {len(bloqueos_detalle)} alerta(s)/bloqueo(s)',
-                'items': lineas_bloqueo[:15],
-            }
-        messages.warning(
-            request,
-            f'Se detectaron {len(bloqueos_detalle)} alerta(s)/bloqueo(s). Revisa el detalle en esta página.',
-        )
-
-    if sync_detalle:
-        request.session['moreapp_sync_alertas_legibles'] = sync_detalle
-
+    if disparo.get('accepted'):
+        messages.info(request, 'Sincronizando… La lista se actualizará al completar.')
+    else:
+        messages.error(request, 'No se pudo iniciar la sincronización. Revisa el receptor / token interno.')
     return redirect('reportes_moreapp_list')
+
 
 
 @login_required

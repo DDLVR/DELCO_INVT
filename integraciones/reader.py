@@ -85,6 +85,7 @@ def _finalizar_datos_procesados(
     payload: Dict[str, Any],
     registro=None,
     resumen_operativo: Optional[Dict[str, Any]] = None,
+    materializar_media: bool = False,
 ) -> Dict[str, Any]:
     """Une datos normalizados + resultado operativo + GPS/fotos MoreApp."""
     from integraciones.moreapp_media import enriquecer_datos_media, crear_adjuntos_orden_desde_fotos
@@ -99,6 +100,7 @@ def _finalizar_datos_procesados(
         payload or {},
         ruta_carpeta=ruta,
         submission_id=submission_id,
+        materializar_media=materializar_media,
     )
     if resumen_operativo is not None:
         enriquecidos = {**enriquecidos, 'resultado_operativo': resumen_operativo}
@@ -3024,12 +3026,14 @@ def procesar_payload_moreapp(
     payload: Dict[str, Any],
     ruta_context: str = 'webhook',
     aplicar_operativo: bool = True,
+    materializar_media: bool = False,
 ) -> Dict[str, Any]:
     """
     Procesa un payload de MoreApp en tiempo real (sin archivo intermedio).
 
     ``aplicar_operativo=False`` persiste datos normalizados sin mutar ficha/inventario
-    (ingesta masiva desde la API).
+    (webhook rápido / ingesta API).
+    ``materializar_media=True`` descarga evidencias gridfs a MEDIA (ciclo API).
     """
     from ordenes_trabajo.models import IntegracionMoreApp
 
@@ -3082,7 +3086,13 @@ def procesar_payload_moreapp(
             else:
                 _estado_revision_tras_llegada(existente, {'pendientes_revision': []})
             existente.datos_recibidos = data
-            existente.datos_procesados = _finalizar_datos_procesados(datos_norm, data, existente, resumen_operativo)
+            existente.datos_procesados = _finalizar_datos_procesados(
+                datos_norm,
+                data,
+                existente,
+                resumen_operativo,
+                materializar_media=materializar_media,
+            )
             existente.nombre_formulario = nombre_formulario
             existente.ruta_carpeta = ruta_context
             existente.fecha_procesamiento = timezone.now()
@@ -3140,7 +3150,13 @@ def procesar_payload_moreapp(
             )
         else:
             _estado_revision_tras_llegada(registro, {'pendientes_revision': []})
-        registro.datos_procesados = _finalizar_datos_procesados(datos_norm, data, registro, resumen_operativo)
+        registro.datos_procesados = _finalizar_datos_procesados(
+            datos_norm,
+            data,
+            registro,
+            resumen_operativo,
+            materializar_media=materializar_media,
+        )
         update_fields = ['datos_procesados', 'estado_revision', 'alerta_doble_trabajo', 'descripcion_alerta']
         if aplicar_operativo:
             update_fields.extend(['actualizo_cliente', 'actualizo_equipos'])
@@ -3175,11 +3191,16 @@ def procesar_payload_moreapp(
 
 
 def reprocesar_registro_moreapp(registro) -> Dict[str, Any]:
-    """Reaplica actualizaciones de inventario/cliente sobre un registro MoreApp existente."""
+    """Reaplica actualizaciones de inventario/cliente sobre un registro MoreApp existente.
+
+    ``fatal=True`` indica fallo duro (la validación REVISADO debe hacer rollback).
+    ``success=False`` sin fatal puede ser «sin movimientos nuevos» (no es error).
+    """
     data = registro.datos_recibidos if isinstance(registro.datos_recibidos, dict) else {}
     if not data.get('data'):
         return {
             'success': False,
+            'fatal': True,
             'message': 'El registro no tiene payload JSON completo para reprocesar.',
         }
 
@@ -3210,7 +3231,20 @@ def reprocesar_registro_moreapp(registro) -> Dict[str, Any]:
     )
     registro.actualizo_cliente = registro.actualizo_cliente or actualizo_cliente_previo
     registro.actualizo_equipos = registro.actualizo_equipos or actualizo_equipos_previo
-    registro.datos_procesados = _finalizar_datos_procesados(datos_norm, data, registro, resumen)
+    prev_proc = registro.datos_procesados if isinstance(registro.datos_procesados, dict) else {}
+    procesados = _finalizar_datos_procesados(datos_norm, data, registro, resumen)
+    # Conservar campos de visualización si el payload no los trae (validación / reproceso).
+    if isinstance(procesados, dict) and isinstance(prev_proc, dict):
+        for clave in (
+            'cliente_nombre',
+            'cliente_codigo',
+            'tecnico_responsable',
+            'tecnico_asistente',
+            'tecnico_certelec',
+        ):
+            if not str(procesados.get(clave) or '').strip() and prev_proc.get(clave):
+                procesados[clave] = prev_proc[clave]
+    registro.datos_procesados = procesados
     registro.fecha_procesamiento = timezone.now()
     if resumen.get('movimientos_generados', 0) > 0 or registro.actualizo_equipos:
         registro.estado_sincronizacion = 'PROCESADO'
@@ -3233,6 +3267,7 @@ def reprocesar_registro_moreapp(registro) -> Dict[str, Any]:
         )
     return {
         'success': movimientos > 0 or registro.actualizo_equipos or registro.actualizo_cliente,
+        'fatal': False,
         'message': msg,
         'resumen': resumen,
     }

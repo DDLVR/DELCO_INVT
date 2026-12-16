@@ -12,11 +12,11 @@
         <h1 class="h4 mb-0">Validar informes</h1>
       </div>
       <div class="d-flex flex-wrap gap-2">
-        <form method="post" action="{% url 'validacion_moreapp_sync' %}?force=1" class="d-inline">
+        <form method="post" action="{% url 'validacion_moreapp_sync' %}?force=1" class="d-inline" id="js-traer-ahora-form">
           {% csrf_token %}
           <input type="hidden" name="force" value="1">
-          <button type="submit" class="btn btn-sm btn-primary" title="Pide a MoreApp los informes recientes ahora">
-            <i class="bi bi-cloud-download"></i> Traer ahora
+          <button type="submit" class="btn btn-sm btn-primary" id="js-traer-ahora-btn" title="Pide a MoreApp los informes recientes ahora">
+            <i class="bi bi-cloud-download"></i> <span class="js-sync-label">Traer ahora</span>
           </button>
         </form>
         <a href="{% url 'reportes_moreapp_list' %}" class="btn btn-sm btn-outline-secondary">Reportes MoreApp</a>
@@ -246,6 +246,8 @@
   var segundos = Math.max(15, Number({{ validacion_ingest_seconds|default:25 }}) || 25);
   var basePorValidar = Number({{ contadores.por_validar|default:0 }}) || 0;
   var inFlight = false;
+  var syncingWatch = null;
+  var csrf = (document.querySelector('#js-traer-ahora-form input[name=csrfmiddlewaretoken]') || {}).value || '';
 
   function refrescarLista() {
     if (typeof window.delcoVisit === 'function') {
@@ -255,19 +257,101 @@
     window.location.reload();
   }
 
-  function consultar() {
-    if (document.hidden || inFlight) return;
-    inFlight = true;
-    fetch(syncUrl, {
+  function setBotonSync(activo, texto) {
+    var btn = document.getElementById('js-traer-ahora-btn');
+    if (!btn) return;
+    var label = btn.querySelector('.js-sync-label');
+    btn.disabled = !!activo;
+    if (label) label.textContent = texto || (activo ? 'Sincronizando…' : 'Traer ahora');
+  }
+
+  function consultarEstado() {
+    return fetch(syncUrl, {
       credentials: 'same-origin',
       headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
-    })
-      .then(function (resp) { return resp.json(); })
-      .then(function (data) {
-        if (!data || !data.ok || data.api_enabled === false) return;
+    }).then(function (resp) { return resp.json(); });
+  }
+
+  function cerrarVigilancia(data, motivo) {
+    if (syncingWatch) {
+      window.clearInterval(syncingWatch);
+      syncingWatch = null;
+    }
+    setBotonSync(false);
+    var actual = Number((data && data.por_validar) || 0);
+    if (data && data.sync_error) {
+      window.alert(data.sync_ultimo_error || 'La sincronización terminó con error.');
+    } else if (motivo === 'timeout') {
+      window.alert('La sincronización sigue en curso en segundo plano. Actualiza la lista en unos momentos.');
+    }
+    if (actual !== basePorValidar || (data && data.sync_ok)) {
+      basePorValidar = actual;
+      refrescarLista();
+    }
+  }
+
+  function vigilarSync(poll) {
+    var intentos = 0;
+    var intervalMs = Math.max(1500, Number((poll && poll.interval_ms) || 2500));
+    var maxTicks = Math.max(1, Number((poll && poll.max_ticks) || 36));
+    if (syncingWatch) window.clearInterval(syncingWatch);
+    syncingWatch = window.setInterval(function () {
+      intentos += 1;
+      consultarEstado().then(function (data) {
+        if (!data || !data.ok) return;
+        if (data.sync_final || data.sync_ok || data.sync_error) {
+          cerrarVigilancia(data, data.sync_error ? 'error' : 'ok');
+          return;
+        }
+        if (!data.sincronizando || intentos >= maxTicks) {
+          cerrarVigilancia(data, intentos >= maxTicks ? 'timeout' : 'done');
+          return;
+        }
         var actual = Number(data.por_validar || 0);
-        var huboNuevos = Number(data.nuevos || 0) > 0;
-        if (!huboNuevos && actual <= basePorValidar) return;
+        if (actual > basePorValidar) {
+          basePorValidar = actual;
+          refrescarLista();
+        }
+      }).catch(function () { /* silencioso */ });
+    }, intervalMs);
+  }
+
+  var form = document.getElementById('js-traer-ahora-form');
+  if (form) {
+    form.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      if (inFlight || syncingWatch) return;
+      inFlight = true;
+      setBotonSync(true, 'Sincronizando…');
+      var body = new FormData(form);
+      fetch(syncUrl + (syncUrl.indexOf('?') >= 0 ? '&' : '?') + 'force=1', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Accept': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+          'X-CSRFToken': csrf
+        },
+        body: body
+      })
+        .then(function (resp) { return resp.json(); })
+        .then(function (data) {
+          if (data && data.sincronizando) vigilarSync(data.poll || {});
+          else setBotonSync(false);
+        })
+        .catch(function () { setBotonSync(false); })
+        .then(function () { inFlight = false; });
+    });
+  }
+
+  function consultar() {
+    if (document.hidden || inFlight || syncingWatch) return;
+    inFlight = true;
+    consultarEstado()
+      .then(function (data) {
+        if (!data || !data.ok) return;
+        var actual = Number(data.por_validar || 0);
+        if (actual <= basePorValidar) return;
         basePorValidar = actual;
         refrescarLista();
       })
@@ -277,7 +361,10 @@
 
   var timer = window.setInterval(consultar, segundos * 1000);
   window.__delcoPageCleanup = window.__delcoPageCleanup || [];
-  window.__delcoPageCleanup.push(function () { window.clearInterval(timer); });
+  window.__delcoPageCleanup.push(function () {
+    window.clearInterval(timer);
+    if (syncingWatch) window.clearInterval(syncingWatch);
+  });
 })();
 </script>
 {% endblock %}

@@ -845,7 +845,16 @@ class MoreAppOpsStatusTests(TestCase):
 
 	def test_registrar_y_construir_ops_status(self):
 		from django.conf import settings
-		from web.moreapp_ops import construir_ops_status_moreapp, registrar_resultado_sync
+		from integraciones.models import MoreAppSyncControl
+		from web.moreapp_ops import (
+			construir_ops_status_moreapp,
+			marcar_sync_estado,
+			registrar_resultado_sync,
+		)
+
+		marcar_sync_estado('corriendo', origen='comando')
+		ctrl = MoreAppSyncControl.objects.get(clave=MoreAppSyncControl.CLAVE_DEFAULT)
+		self.assertEqual(ctrl.estado, 'corriendo')
 
 		registrar_resultado_sync(
 			{
@@ -862,6 +871,10 @@ class MoreAppOpsStatusTests(TestCase):
 			},
 			origen='comando',
 		)
+		ctrl.refresh_from_db()
+		self.assertEqual(ctrl.estado, 'ok')
+		self.assertEqual(ctrl.detalle.get('nuevos'), 2)
+
 		ops = construir_ops_status_moreapp()
 		self.assertIn('base_dir', ops)
 		self.assertEqual(ops['estado_carpeta'], 'ok')
@@ -869,6 +882,7 @@ class MoreAppOpsStatusTests(TestCase):
 		self.assertEqual(ops['ultimo_sync'].get('nuevos'), 2)
 		self.assertEqual(ops['ultimo_sync_origen_texto'], 'desde el servidor')
 		self.assertTrue(ops['ultimo_sync_fecha_texto'])
+		self.assertEqual(ops.get('sync_estado'), 'ok')
 
 
 class RestriccionJustificacionPunto4Tests(TestCase):
@@ -1506,10 +1520,16 @@ class ValidacionMoreAppColaTests(TestCase):
 			MOREAPP_API_KEY='test',
 			MOREAPP_CUSTOMER_ID='1',
 			MOREAPP_VALIDACION_INGEST_EN_TESTS=True,
+			MOREAPP_RECEPTOR_ENABLED=False,
+			INTERNAL_API_TOKEN='',
 		):
 			with patch('integraciones.moreapp_api.list_all_forms', return_value=forms), patch(
 				'integraciones.moreapp_api.list_submissions', side_effect=fake_list
 			):
+				# Abrir cola = solo MySQL; el ingest se dispara con Traer ahora (force).
+				from integraciones.moreapp_canales import sincronizar_informes_api
+
+				sincronizar_informes_api(force=True, pasadas=3)
 				resp = self.client.get(reverse('validacion_moreapp'))
 		self.assertEqual(resp.status_code, 200)
 		self.assertContains(resp, 'Informe de telemetría Delco')

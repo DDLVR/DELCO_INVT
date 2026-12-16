@@ -103,31 +103,52 @@ def _request_raw(
         body = json.dumps(payload).encode("utf-8")
         headers["Content-Type"] = "application/json"
 
-    req = request.Request(url=url, method=method.upper(), headers=headers, data=body)
     timeout = _setting_int("MOREAPP_API_TIMEOUT_SECONDS", 20)
+    from integraciones.moreapp_resilience import con_reintentos, max_reintentos
 
-    try:
-        with request.urlopen(req, timeout=timeout) as response:
-            raw_bytes = response.read()
-            content_type = response.headers.get("Content-Type", "application/octet-stream")
-            filename = ""
-            disposition = response.headers.get("Content-Disposition") or ""
-            if "filename=" in disposition:
-                filename = disposition.split("filename=")[-1].strip().strip('"')
-            return raw_bytes, content_type, filename
-    except error.HTTPError as exc:
-        response_body = ""
+    def _una_vez():
+        req = request.Request(url=url, method=method.upper(), headers=headers, data=body)
         try:
-            response_body = exc.read().decode("utf-8", errors="replace")
-        except Exception:
+            with request.urlopen(req, timeout=timeout) as response:
+                raw_bytes = response.read()
+                content_type = response.headers.get("Content-Type", "application/octet-stream")
+                filename = ""
+                disposition = response.headers.get("Content-Disposition") or ""
+                if "filename=" in disposition:
+                    filename = disposition.split("filename=")[-1].strip().strip('"')
+                return raw_bytes, content_type, filename
+        except error.HTTPError as exc:
             response_body = ""
-        raise MoreAppApiError(
-            _redact_secrets(
-                f"HTTP {exc.code} en MoreApp ({method.upper()} {path}): {response_body or exc.reason}"
+            try:
+                response_body = exc.read().decode("utf-8", errors="replace")
+            except Exception:
+                response_body = ""
+            api_exc = MoreAppApiError(
+                _redact_secrets(
+                    f"HTTP {exc.code} en MoreApp ({method.upper()} {path}): {response_body or exc.reason}"
+                )
             )
-        ) from exc
-    except error.URLError as exc:
-        raise MoreAppApiError(_redact_secrets(f"No se pudo conectar a MoreApp: {exc.reason}")) from exc
+            api_exc.http_code = getattr(exc, "code", None)  # type: ignore[attr-defined]
+            raise api_exc from exc
+        except error.URLError as exc:
+            raise MoreAppApiError(
+                _redact_secrets(f"No se pudo conectar a MoreApp: {exc.reason}")
+            ) from exc
+
+    def _reintentar(exc: BaseException) -> bool:
+        if isinstance(exc, MoreAppApiError):
+            code = getattr(exc, "http_code", None)
+            if code is None:
+                return True  # red / timeout
+            return int(code) in (408, 425, 429, 500, 502, 503, 504)
+        return False
+
+    return con_reintentos(
+        _una_vez,
+        intentos=max_reintentos(),
+        etiqueta="MoreApp %s %s" % (method.upper(), path),
+        reintentar_si=_reintentar,
+    )
 
 
 def _request_json(

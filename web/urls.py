@@ -24,6 +24,11 @@ from integraciones.moreapp_catalogo_views import (
     catalogo_usuarios_view,
     catalogo_usuarios_vincular_view,
 )
+from integraciones.moreapp_receptor_views import (
+    internal_moreapp_health,
+    internal_moreapp_sync_api,
+    internal_moreapp_sync_ftps,
+)
 from cargas.views import (
     cargas_hub_view,
     cargas_list_view,
@@ -216,6 +221,11 @@ urlpatterns = [
 
     # API Webhook MoreApp (tiempo real - sin autenticación Django)
     path('api/moreapp-webhook/', movimientos_importar_moreapp_webhook, name='movimientos_webhook_moreapp'),
+
+    # API internas del receptor (X-Internal-Token)
+    path('api/internal/moreapp/health/', internal_moreapp_health, name='internal_moreapp_health'),
+    path('api/internal/moreapp/sync-api/', internal_moreapp_sync_api, name='internal_moreapp_sync_api'),
+    path('api/internal/moreapp/sync-ftps/', internal_moreapp_sync_ftps, name='internal_moreapp_sync_ftps'),
 
     # API - Búsqueda autocomplete inventario
     path('api/buscar-medidores/', api_buscar_medidores, name='api_buscar_medidores'),

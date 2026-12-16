@@ -16,11 +16,11 @@
       </div>
       <div class="delco-action-bar">
         {% if user.rol == 'ADMIN' or user.rol == 'ADMINISTRATIVO' %}
-        <form method="post" action="{% url 'reportes_moreapp_sincronizar' %}">
+        <form method="post" action="{% url 'reportes_moreapp_sincronizar' %}" id="js-moreapp-sync-form">
           {% csrf_token %}
-          <button type="submit" class="delco-action-btn is-add">
+          <button type="submit" class="delco-action-btn is-add" id="js-moreapp-sync-btn">
             <span class="delco-action-btn-icon"><i class="bi bi-arrow-repeat"></i></span>
-            Sincronizar
+            <span class="js-sync-label">Sincronizar</span>
           </button>
         </form>
         {% endif %}
@@ -447,6 +447,92 @@
 {% endblock %}
 
 {% block extra_js %}
+<script>
+(function () {
+  var form = document.getElementById('js-moreapp-sync-form');
+  var btn = document.getElementById('js-moreapp-sync-btn');
+  if (!form || !btn) return;
+  var label = btn.querySelector('.js-sync-label');
+  var csrf = (form.querySelector('input[name=csrfmiddlewaretoken]') || {}).value || '';
+  var statusUrl = '{% url "validacion_moreapp_sync" %}';
+  var watch = null;
+
+  function setSyncing(on, texto) {
+    btn.disabled = !!on;
+    if (label) label.textContent = texto || (on ? 'Sincronizando…' : 'Sincronizar');
+  }
+
+  function refrescar() {
+    if (typeof window.delcoVisit === 'function') {
+      window.delcoVisit(window.location.href);
+      return;
+    }
+    window.location.reload();
+  }
+
+  function cerrar(data, motivo) {
+    if (watch) {
+      window.clearInterval(watch);
+      watch = null;
+    }
+    setSyncing(false);
+    if (data && data.sync_error) {
+      window.alert(data.sync_ultimo_error || 'La sincronización terminó con error.');
+    } else if (motivo === 'timeout') {
+      window.alert('La sincronización sigue en segundo plano. Actualiza en unos momentos.');
+    }
+    refrescar();
+  }
+
+  function vigilar(poll) {
+    var n = 0;
+    var intervalMs = Math.max(1500, Number((poll && poll.interval_ms) || 2500));
+    var maxTicks = Math.max(1, Number((poll && poll.max_ticks) || 36));
+    if (watch) window.clearInterval(watch);
+    watch = window.setInterval(function () {
+      n += 1;
+      fetch(statusUrl, {
+        credentials: 'same-origin',
+        headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          if (!data || !data.ok) return;
+          if (data.sync_final || data.sync_ok || data.sync_error) {
+            cerrar(data, data.sync_error ? 'error' : 'ok');
+            return;
+          }
+          if (!data.sincronizando || n >= maxTicks) {
+            cerrar(data, n >= maxTicks ? 'timeout' : 'done');
+          }
+        })
+        .catch(function () { /* silencioso */ });
+    }, intervalMs);
+  }
+
+  form.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    if (watch) return;
+    setSyncing(true, 'Sincronizando…');
+    fetch(form.action, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Accept': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+        'X-CSRFToken': csrf
+      },
+      body: new FormData(form)
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (data && data.sincronizando) vigilar(data.poll || {});
+        else { setSyncing(false); refrescar(); }
+      })
+      .catch(function () { setSyncing(false); });
+  });
+})();
+</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script>
 (function() {

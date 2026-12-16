@@ -44,8 +44,13 @@ class FTPSClient:
             logger.info(f"Conectando a FTPS: {self.host}:{self.port}")
             
             # Crear conexión FTP con TLS (FTPS)
+            try:
+                timeout = int(getattr(settings, 'FTPS_TIMEOUT_SECONDS', 30) or 30)
+            except (TypeError, ValueError):
+                timeout = 30
+            timeout = max(5, min(timeout, 120))
             self.connection = FTP_TLS()
-            self.connection.connect(self.host, self.port, timeout=30)
+            self.connection.connect(self.host, self.port, timeout=timeout)
             self.connection.login(self.username, self.password)
             
             # Habilitar protección de datos (PROT P)
@@ -119,36 +124,36 @@ class FTPSClient:
     
     def download_file(self, remote_path: str, local_path: str) -> bool:
         """
-        Descargar un archivo desde FTPS
-        
-        Args:
-            remote_path: Ruta completa del archivo en servidor
-            local_path: Ruta local donde guardar el archivo
-        
-        Returns:
-            bool: True si descarga exitosa
+        Descargar un archivo desde FTPS (aislado por archivo).
+
+        Escribe a .partial y renombra al completar; borra el parcial si falla
+        para no dejar archivos incompletos.
         """
         if not self.connection:
             logger.error("No hay conexión FTPS activa")
             return False
-        
+
+        parcial = local_path + '.partial'
         try:
-            # Crear directorio local si no existe
-            os.makedirs(os.path.dirname(local_path), exist_ok=True)
-            
-            # Descargar archivo en modo binario
-            with open(local_path, 'wb') as local_file:
+            os.makedirs(os.path.dirname(local_path) or '.', exist_ok=True)
+            with open(parcial, 'wb') as local_file:
                 self.connection.retrbinary(f'RETR {remote_path}', local_file.write)
-            
+                local_file.flush()
+                os.fsync(local_file.fileno())
+            os.replace(parcial, local_path)
             logger.info(f"Archivo descargado: {remote_path} -> {local_path}")
             return True
-            
         except error_perm as e:
             logger.error(f"Error de permisos al descargar {remote_path}: {str(e)}")
-            return False
         except Exception as e:
             logger.error(f"Error al descargar {remote_path}: {str(e)}")
-            return False
+        finally:
+            try:
+                if os.path.isfile(parcial):
+                    os.remove(parcial)
+            except OSError:
+                pass
+        return False
     
     def download_json_files(self, remote_dir: str = 'json', 
                            local_dir: Optional[str] = None) -> List[Tuple[str, Dict]]:
@@ -175,21 +180,20 @@ class FTPSClient:
             remote_path = f"{remote_dir}/{filename}"
             local_path = os.path.join(local_dir, filename)
             
-            # Descargar archivo
+            # Aislado por archivo: fallo de uno no detiene el lote.
             if self.download_file(remote_path, local_path):
                 try:
-                    # Leer y parsear JSON
                     with open(local_path, 'r', encoding='utf-8') as f:
                         data = json.load(f)
-                    
                     downloaded.append((filename, data))
                     logger.info(f"JSON procesado: {filename}")
-                    
                 except json.JSONDecodeError as e:
                     logger.error(f"Error al parsear JSON {filename}: {str(e)}")
                 except Exception as e:
                     logger.error(f"Error al procesar {filename}: {str(e)}")
-        
+            else:
+                logger.error(f"No se pudo descargar JSON FTPS: {filename}")
+
         logger.info(f"Descargados {len(downloaded)} archivos JSON")
         return downloaded
     

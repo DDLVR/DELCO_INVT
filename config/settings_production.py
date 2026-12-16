@@ -91,6 +91,8 @@ MOREAPP_WEBHOOK_SECRET = _require_env('MOREAPP_WEBHOOK_SECRET')
 MOREAPP_API_ENABLED = os.environ.get('MOREAPP_API_ENABLED', 'false').strip().lower() == 'true'
 MOREAPP_API_BASE_URL = (os.environ.get('MOREAPP_API_BASE_URL') or 'https://api.moreapp.com/api/v1.0').strip()
 MOREAPP_API_TIMEOUT_SECONDS = int(os.environ.get('MOREAPP_API_TIMEOUT_SECONDS', '20') or 20)
+MOREAPP_API_RETRIES = int(os.environ.get('MOREAPP_API_RETRIES', '2') or 2)
+FTPS_TIMEOUT_SECONDS = int(os.environ.get('FTPS_TIMEOUT_SECONDS', '30') or 30)
 if MOREAPP_API_ENABLED:
     MOREAPP_API_KEY = _require_env('MOREAPP_API_KEY')
     MOREAPP_CUSTOMER_ID = _require_env('MOREAPP_CUSTOMER_ID')
@@ -161,6 +163,16 @@ MOREAPP_AUTO_SYNC_ENABLED = os.environ.get('MOREAPP_AUTO_SYNC_ENABLED', 'false')
 MOREAPP_AUTO_REFRESH_SECONDS = int(os.environ.get('MOREAPP_AUTO_REFRESH_SECONDS', '0') or 0)
 # Respaldo API para cola de validación (webhook = inmediato). Mínimo práctico ~20–25 s.
 MOREAPP_VALIDACION_INGEST_SECONDS = int(os.environ.get('MOREAPP_VALIDACION_INGEST_SECONDS', '25') or 25)
+MOREAPP_RECEPTOR_ENABLED = os.environ.get('MOREAPP_RECEPTOR_ENABLED', 'false').strip().lower() == 'true'
+MOREAPP_RECEPTOR_FTPS_SECONDS = int(os.environ.get('MOREAPP_RECEPTOR_FTPS_SECONDS', '300') or 300)
+MOREAPP_RECEPTOR_HTTP_HOST = (os.environ.get('MOREAPP_RECEPTOR_HTTP_HOST') or '127.0.0.1').strip() or '127.0.0.1'
+MOREAPP_RECEPTOR_HTTP_PORT = int(os.environ.get('MOREAPP_RECEPTOR_HTTP_PORT', '8765') or 8765)
+INTERNAL_API_TOKEN = (os.environ.get('INTERNAL_API_TOKEN') or '').strip()
+MOREAPP_RECEPTOR_INTERNAL_URL = (os.environ.get('MOREAPP_RECEPTOR_INTERNAL_URL') or '').strip()
+MOREAPP_DISPARO_TIMEOUT_SECONDS = float(os.environ.get('MOREAPP_DISPARO_TIMEOUT_SECONDS', '1.5') or 1.5)
+MOREAPP_SYNC_STALE_SECONDS = int(os.environ.get('MOREAPP_SYNC_STALE_SECONDS', '900') or 900)
+MOREAPP_SYNC_POLL_INTERVAL_MS = int(os.environ.get('MOREAPP_SYNC_POLL_INTERVAL_MS', '2500') or 2500)
+MOREAPP_SYNC_POLL_MAX_SECONDS = int(os.environ.get('MOREAPP_SYNC_POLL_MAX_SECONDS', '90') or 90)
 
 CACHES = {
     'default': {

@@ -827,5 +827,10 @@ class IntegracionMoreApp(models.Model):
             models.Index(fields=['estado_sincronizacion']),
             models.Index(fields=['-fecha_recepcion']),
             models.Index(fields=['alerta_doble_trabajo']),
+            # Cola de validación: filter eliminado + estado + order por llegada
+            models.Index(
+                fields=['eliminado', 'estado_revision', '-fecha_recepcion'],
+                name='ot_moreapp_cola_idx',
+            ),
         ]
 

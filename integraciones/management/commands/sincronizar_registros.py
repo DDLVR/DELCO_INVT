@@ -6,27 +6,22 @@ Uso:
     python manage.py sincronizar_registros --dry-run
     python manage.py sincronizar_registros --base-dir /ruta/alternativa
     python manage.py sincronizar_registros --limite-web
-
-Diseñado para ejecutarse periódicamente (cron). En producción preferir --limite-web
-para no saturar el host en una corrida larga.
 """
-
-from typing import Optional, cast
 
 from django.conf import settings
 from django.core.management.base import BaseCommand
 
-from integraciones.reader import leer_carpetas
+from integraciones.moreapp_canales import sincronizar_ftps_carpetas
 
 
 class Command(BaseCommand):
-    help = 'Escanea las carpetas de MoreApp y registra submissions nuevos en la BD'
+    help = 'Sincroniza registros MoreApp desde la carpeta FTPS (misma lógica que el botón web)'
 
     def add_arguments(self, parser):
         parser.add_argument(
             '--dry-run',
             action='store_true',
-            help='Detecta carpetas pero NO guarda nada en la base de datos',
+            help='Detecta carpetas sin guardar en BD',
         )
         parser.add_argument(
             '--base-dir',
@@ -37,23 +32,25 @@ class Command(BaseCommand):
         parser.add_argument(
             '--limite-web',
             action='store_true',
-            help=(
-                'Aplica MOREAPP_WEB_SYNC_MAX_SEGUNDOS / MAX_ARCHIVOS y omite '
-                'reproceso de duplicados (recomendado en cron de producción).'
-            ),
+            help='Aplica los mismos topes de tiempo/archivos que el sync web',
         )
 
     def handle(self, *args, **options):
         dry_run = options['dry_run']
-        base_dir = cast(Optional[str], options.get('base_dir'))
-        limite_web = bool(options.get('limite_web'))
+        base_dir = options['base_dir']
+        limite_web = options['limite_web']
 
         if dry_run:
             self.stdout.write(self.style.WARNING('Modo DRY-RUN — no se guardará nada'))
 
         self.stdout.write(f'Leyendo registros desde: {base_dir or "settings.MOREAPP_REGISTROS_DIR"}')
 
-        kwargs = {'base_dir': base_dir, 'dry_run': dry_run}
+        kwargs = {
+            'origen': 'cron' if limite_web else 'comando',
+            'base_dir': base_dir,
+            'dry_run': dry_run,
+            'registrar_ops': not dry_run,
+        }
         if limite_web:
             kwargs['max_segundos'] = getattr(settings, 'MOREAPP_WEB_SYNC_MAX_SEGUNDOS', 30)
             kwargs['max_archivos'] = getattr(settings, 'MOREAPP_WEB_SYNC_MAX_ARCHIVOS', 40)
@@ -64,15 +61,13 @@ class Command(BaseCommand):
                 f'Límites web: max_segundos={kwargs["max_segundos"]} '
                 f'max_archivos={kwargs["max_archivos"]}'
             )
+        else:
+            # Sin tope: corrida batch completa
+            kwargs['max_segundos'] = None
+            kwargs['max_archivos'] = None
+            kwargs['reprocesar_duplicados'] = True
 
-        stats = leer_carpetas(**kwargs)
-
-        if not dry_run and isinstance(stats, dict):
-            try:
-                from web.moreapp_ops import registrar_resultado_sync
-                registrar_resultado_sync(stats, origen='cron' if limite_web else 'comando')
-            except Exception:
-                pass
+        stats = sincronizar_ftps_carpetas(**kwargs)
 
         self.stdout.write('')
         self.stdout.write(self.style.SUCCESS(f'  Nuevos:      {stats["nuevos"]}'))
@@ -87,16 +82,5 @@ class Command(BaseCommand):
             self.stdout.write(self.style.WARNING(
                 f'  Incompleto:  sí ({stats.get("motivo_corte") or "límite"})'
             ))
-        self.stdout.write('')
-        self.stdout.write(f'  Base dir:    {stats["base_dir"]}')
-
-        for item in stats.get('detalle', []):
-            if item.get('resultado') == 'error':
-                self.stdout.write(
-                    self.style.ERROR(f'  ERROR: {item["json_path"]} — {item["mensaje"]}')
-                )
-            elif item.get('error'):
-                self.stdout.write(self.style.ERROR(f'  ERROR: {item["error"]}'))
-
-        if int(stats.get('errores') or 0) > 0:
-            raise SystemExit(1)
+        self.stdout.write(f'  Revisadas:   {stats.get("carpetas_revisadas", 0)}')
+        self.stdout.write(f'  Modo:        {stats.get("modo", "")}')
