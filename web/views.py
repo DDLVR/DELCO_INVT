@@ -1092,6 +1092,14 @@ def validacion_moreapp_sync_view(request):
     sync_estado = str(ops.get('sync_estado') or '')
     poll = poll_config_ui()
 
+    # Sin receptor continuo: destrabar corriendo zombie y drenar en_cola (dev / sin cron).
+    if request.method == 'GET' and not receptor and sync_estado in ('en_cola', 'corriendo'):
+        from integraciones.moreapp_disparo import drenar_en_cola_local_si_aplica
+
+        if drenar_en_cola_local_si_aplica():
+            ops = construir_ops_status_moreapp()
+            sync_estado = str(ops.get('sync_estado') or sync_estado)
+
     disparo = None
     if request.method == 'POST' and force:
         from integraciones.moreapp_disparo import CANAL_API, disparar_sync_urgente
@@ -1099,14 +1107,26 @@ def validacion_moreapp_sync_view(request):
         disparo = disparar_sync_urgente(CANAL_API, origen='manual_web', force=True)
         if disparo.get('poll'):
             poll = disparo['poll']
-        sync_estado = 'en_cola' if disparo.get('sincronizando') else sync_estado
+        # Releer BD tras el disparo (no usar ops previo al POST).
+        ops = construir_ops_status_moreapp()
+        sync_estado = str(ops.get('sync_estado') or '')
+        if disparo.get('sincronizando') and sync_estado not in ('en_cola', 'corriendo'):
+            sync_estado = 'en_cola'
 
     contadores = _contadores_pendientes_moreapp(request.user)
     # Reposo ≠ idle: terminales son ok (éxito) o error (fallo); activos en_cola/corriendo.
     final = bool(ops.get('sync_final')) if 'sync_final' in ops else sync_estado in ('ok', 'error')
     sync_fase = str(ops.get('sync_fase') or '')
-    if disparo and disparo.get('sincronizando'):
+    if disparo and disparo.get('sincronizando') and sync_estado in ('en_cola', 'corriendo'):
         sync_fase = 'espera'
+    # #region agent log
+    try:
+        import json as _json, time as _time
+        with open(r'c:\Users\DelcoChile TI\Desktop\APPS PROG\DELCO_INVT\.cursor\debug-7618a8.log', 'a', encoding='utf-8') as _f:
+            _f.write(_json.dumps({'sessionId': '7618a8', 'hypothesisId': 'H4', 'location': 'web.views.validacion_moreapp_sync_view', 'message': 'sync poll/disparo snapshot', 'data': {'method': request.method, 'force': force, 'sync_estado': sync_estado, 'sincronizando': sync_estado in ('en_cola', 'corriendo'), 'receptor': receptor, 'via': (disparo or {}).get('via'), 'reutilizado': (disparo or {}).get('reutilizado')}, 'timestamp': int(_time.time() * 1000), 'runId': 'post-fix'}) + '\n')
+    except Exception:
+        pass
+    # #endregion
     payload = {
         'ok': True,
         'por_validar': int(contadores.get('por_validar') or 0),

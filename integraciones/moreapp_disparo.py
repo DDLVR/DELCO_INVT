@@ -106,11 +106,16 @@ def _refrescar_cache(ctrl) -> None:
     cache.set(CACHE_LAST_SYNC, _payload_desde_control(ctrl), timeout=60 * 60 * 24 * 14)
 
 
-def recuperar_corriendo_trabados() -> Optional[Dict[str, Any]]:
-    """Si corriendo lleva demasiado sin avance → vuelve a en_cola (reintentable)."""
+def recuperar_corriendo_trabados(*, stale_seconds: Optional[int] = None) -> Optional[Dict[str, Any]]:
+    """Si corriendo lleva demasiado sin avance → vuelve a en_cola (reintentable).
+
+    ``stale_seconds`` más bajo (p. ej. al forzar Traer ahora) evita quedar
+    atrapado en corriendo tras un ciclo que no cerró a ok/error.
+    """
     from integraciones.models import MoreAppSyncControl
 
-    limite = timezone.now() - timedelta(seconds=_stale_seconds())
+    tope = _stale_seconds() if stale_seconds is None else max(15, int(stale_seconds))
+    limite = timezone.now() - timedelta(seconds=tope)
     with transaction.atomic():
         ctrl = (
             MoreAppSyncControl.objects.select_for_update()
@@ -399,21 +404,61 @@ def _intentar_http_receptor(canal: str, *, force: bool, timeout: float) -> Dict[
 def _ejecutar_local(canal: str, *, force: bool, origen: str) -> None:
     from integraciones.moreapp_canales import sincronizar_ftps_carpetas, sincronizar_informes_api
 
+    # #region agent log
+    try:
+        import json as _json, time as _time
+        with open(r'c:\Users\DelcoChile TI\Desktop\APPS PROG\DELCO_INVT\.cursor\debug-7618a8.log', 'a', encoding='utf-8') as _f:
+            _f.write(_json.dumps({'sessionId': '7618a8', 'hypothesisId': 'H6', 'location': 'moreapp_disparo._ejecutar_local', 'message': 'local sync start', 'data': {'canal': canal, 'force': force, 'origen': origen}, 'timestamp': int(_time.time() * 1000), 'runId': 'post-fix'}) + '\n')
+    except Exception:
+        pass
+    # #endregion
     pedido = reclamar_pedido_urgente(canal)
     if pedido is None:
+        # #region agent log
+        try:
+            import json as _json, time as _time
+            with open(r'c:\Users\DelcoChile TI\Desktop\APPS PROG\DELCO_INVT\.cursor\debug-7618a8.log', 'a', encoding='utf-8') as _f:
+                _f.write(_json.dumps({'sessionId': '7618a8', 'hypothesisId': 'H6', 'location': 'moreapp_disparo._ejecutar_local', 'message': 'local sync skip none', 'data': {'canal': canal}, 'timestamp': int(_time.time() * 1000), 'runId': 'post-fix'}) + '\n')
+        except Exception:
+            pass
+        # #endregion
         return
     if pedido.get('ya_corriendo'):
+        # #region agent log
+        try:
+            import json as _json, time as _time
+            with open(r'c:\Users\DelcoChile TI\Desktop\APPS PROG\DELCO_INVT\.cursor\debug-7618a8.log', 'a', encoding='utf-8') as _f:
+                _f.write(_json.dumps({'sessionId': '7618a8', 'hypothesisId': 'H6', 'location': 'moreapp_disparo._ejecutar_local', 'message': 'local sync skip ya_corriendo', 'data': {'canal': canal}, 'timestamp': int(_time.time() * 1000), 'runId': 'post-fix'}) + '\n')
+        except Exception:
+            pass
+        # #endregion
         return
     try:
         if canal == CANAL_FTPS:
             sincronizar_ftps_carpetas(origen=origen)
         else:
             sincronizar_informes_api(force=force, pasadas=2 if force else 1)
+        # #region agent log
+        try:
+            import json as _json, time as _time
+            with open(r'c:\Users\DelcoChile TI\Desktop\APPS PROG\DELCO_INVT\.cursor\debug-7618a8.log', 'a', encoding='utf-8') as _f:
+                _f.write(_json.dumps({'sessionId': '7618a8', 'hypothesisId': 'H6', 'location': 'moreapp_disparo._ejecutar_local', 'message': 'local sync finished ok', 'data': {'canal': canal}, 'timestamp': int(_time.time() * 1000), 'runId': 'post-fix'}) + '\n')
+        except Exception:
+            pass
+        # #endregion
     except Exception as exc:
         logger.exception('Sync local en background falló (%s)', canal)
         from web.moreapp_ops import marcar_sync_estado
 
         marcar_sync_estado('error', origen=origen, error=str(exc)[:4000])
+        # #region agent log
+        try:
+            import json as _json, time as _time
+            with open(r'c:\Users\DelcoChile TI\Desktop\APPS PROG\DELCO_INVT\.cursor\debug-7618a8.log', 'a', encoding='utf-8') as _f:
+                _f.write(_json.dumps({'sessionId': '7618a8', 'hypothesisId': 'H6', 'location': 'moreapp_disparo._ejecutar_local', 'message': 'local sync finished error', 'data': {'canal': canal, 'err': str(exc)[:200]}, 'timestamp': int(_time.time() * 1000), 'runId': 'post-fix'}) + '\n')
+        except Exception:
+            pass
+        # #endregion
     finally:
         promover_siguiente_pendiente()
 
@@ -431,11 +476,23 @@ def disparar_sync_urgente(
         canal = CANAL_API
     espera = _timeout_corto() if timeout is None else float(timeout)
 
-    recuperar_corriendo_trabados()
+    # Con force, liberar corriendo trabado antes (90s) para no reutilizar un ciclo muerto.
+    recuperar_corriendo_trabados(stale_seconds=90 if force else None)
     accion, info = _registrar_o_reutilizar_pedido(canal, origen=origen, force=force)
     poll = poll_config_ui()
 
-    if accion == 'reutilizado':
+    # #region agent log
+    try:
+        import json as _json, time as _time
+        with open(r'c:\Users\DelcoChile TI\Desktop\APPS PROG\DELCO_INVT\.cursor\debug-7618a8.log', 'a', encoding='utf-8') as _f:
+            _f.write(_json.dumps({'sessionId': '7618a8', 'hypothesisId': 'H4', 'location': 'moreapp_disparo.disparar_sync_urgente', 'message': 'after register/reuse', 'data': {'accion': accion, 'force': bool(force), 'estado': info.get('estado'), 'receptor': bool(getattr(settings, 'MOREAPP_RECEPTOR_ENABLED', False)), 'canal': canal}, 'timestamp': int(_time.time() * 1000), 'runId': 'post-fix'}) + '\n')
+    except Exception:
+        pass
+    # #endregion
+
+    # Solo omitir re-disparo si YA está corriendo. Si está en_cola (reutilizado
+    # o liberado por stale), hay que avisar al receptor / ejecutar local.
+    if accion == 'reutilizado' and info.get('estado') == 'corriendo':
         return {
             'accepted': True,
             'sincronizando': True,
@@ -447,7 +504,7 @@ def disparar_sync_urgente(
             'message': 'Ya hay una sincronización en curso para este canal.',
         }
 
-    # Pedido nuevo ya está en MySQL como en_cola; el aviso rápido es best-effort.
+    # Pedido en_cola; el aviso rápido es best-effort.
     http = _intentar_http_receptor(canal, force=force, timeout=espera)
     if http.get('reached'):
         return {
@@ -495,9 +552,60 @@ def disparar_sync_urgente(
     }
 
 
+def drenar_en_cola_local_si_aplica() -> bool:
+    """Si no hay receptor continuo, destrabar y ejecutar sync (dev / sin cron).
+
+    - Recupera ``corriendo`` zombie (>90s) → ``en_cola`` (reload / API colgada).
+    - Ejecuta en background; el reclamo atómico evita doble corrida.
+    - Sin lock de cache (un add trabado dejaba la UI en Sincronizando… eterno).
+    """
+    if bool(getattr(settings, 'MOREAPP_RECEPTOR_ENABLED', False)):
+        return False
+
+    # H6: poll ve corriendo muerto tras reload o worker colgado.
+    recuperado = recuperar_corriendo_trabados(stale_seconds=90)
+    # #region agent log
+    try:
+        import json as _json, time as _time
+        from integraciones.models import MoreAppSyncControl as _Ctrl
+
+        _c = _Ctrl.objects.filter(clave=_Ctrl.CLAVE_DEFAULT).first()
+        with open(r'c:\Users\DelcoChile TI\Desktop\APPS PROG\DELCO_INVT\.cursor\debug-7618a8.log', 'a', encoding='utf-8') as _f:
+            _f.write(_json.dumps({'sessionId': '7618a8', 'hypothesisId': 'H6', 'location': 'moreapp_disparo.drenar_en_cola_local_si_aplica', 'message': 'drain probe', 'data': {'recuperado': bool(recuperado), 'estado': getattr(_c, 'estado', None)}, 'timestamp': int(_time.time() * 1000), 'runId': 'post-fix'}) + '\n')
+    except Exception:
+        pass
+    # #endregion
+
+    from integraciones.models import MoreAppSyncControl
+
+    ctrl = MoreAppSyncControl.objects.filter(clave=MoreAppSyncControl.CLAVE_DEFAULT).first()
+    if ctrl is None or ctrl.estado != MoreAppSyncControl.ESTADO_EN_COLA:
+        return False
+    canal = _canal_activo(ctrl) or CANAL_API
+    force = bool((ctrl.detalle or {}).get('pedido_force'))
+    origen = str((ctrl.detalle or {}).get('pedido_origen') or ctrl.origen or 'poll_local')
+    # #region agent log
+    try:
+        import json as _json, time as _time
+        with open(r'c:\Users\DelcoChile TI\Desktop\APPS PROG\DELCO_INVT\.cursor\debug-7618a8.log', 'a', encoding='utf-8') as _f:
+            _f.write(_json.dumps({'sessionId': '7618a8', 'hypothesisId': 'H5', 'location': 'moreapp_disparo.drenar_en_cola_local_si_aplica', 'message': 'draining en_cola locally bg', 'data': {'canal': canal, 'force': force, 'origen': origen}, 'timestamp': int(_time.time() * 1000), 'runId': 'post-fix'}) + '\n')
+    except Exception:
+        pass
+    # #endregion
+    try:
+        from web.perf_cache import en_segundo_plano
+
+        en_segundo_plano(lambda: _ejecutar_local(canal, force=force, origen=origen))
+        return True
+    except Exception:
+        logger.exception('No se pudo drenar en_cola local')
+        return False
+
+
 def ejecutar_canal_reclamado(pedido: Dict[str, Any]) -> Dict[str, Any]:
     """Ejecuta sync para un pedido ya reclamado (corriendo)."""
     from integraciones.moreapp_canales import sincronizar_ftps_carpetas, sincronizar_informes_api
+    from integraciones.models import MoreAppSyncControl
 
     canal = str(pedido.get('canal') or CANAL_API)
     force = bool(pedido.get('force'))
@@ -509,6 +617,15 @@ def ejecutar_canal_reclamado(pedido: Dict[str, Any]) -> Dict[str, Any]:
             stats = sincronizar_ftps_carpetas(origen=origen) or {}
         else:
             stats = sincronizar_informes_api(force=force, pasadas=2 if force else 1) or {}
+        # #region agent log
+        try:
+            ctrl = MoreAppSyncControl.objects.filter(clave=MoreAppSyncControl.CLAVE_DEFAULT).first()
+            import json as _json, time as _time
+            with open(r'c:\Users\DelcoChile TI\Desktop\APPS PROG\DELCO_INVT\.cursor\debug-7618a8.log', 'a', encoding='utf-8') as _f:
+                _f.write(_json.dumps({'sessionId': '7618a8', 'hypothesisId': 'H1', 'location': 'moreapp_disparo.ejecutar_canal_reclamado', 'message': 'estado after sync before promover', 'data': {'canal': canal, 'estado': getattr(ctrl, 'estado', None), 'nuevos': int((stats or {}).get('nuevos') or 0), 'errores': int((stats or {}).get('errores') or 0)}, 'timestamp': int(_time.time() * 1000)}) + '\n')
+        except Exception:
+            pass
+        # #endregion
         return {'ok': True, 'canal': canal, 'stats': stats}
     except Exception as exc:
         logger.exception('Ejecución canal %s falló', canal)

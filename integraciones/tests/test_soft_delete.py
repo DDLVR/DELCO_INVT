@@ -3,7 +3,7 @@ from django.utils import timezone
 
 from ordenes_trabajo.models import IntegracionMoreApp
 
-from .reader import procesar_payload_moreapp
+from integraciones.reader import procesar_payload_moreapp
 
 
 def _payload_minimo(submission_id='sub-soft-del-1'):
@@ -41,7 +41,7 @@ class MoreAppSoftDeleteSyncSkipTests(TestCase):
 		self.assertEqual(registro.estado_revision, 'REVISADO')
 
 	def test_folder_sync_omite_submission_soft_deleted(self):
-		from .reader import _procesar_json
+		from integraciones.reader import _procesar_json
 		import json
 		import tempfile
 		import os

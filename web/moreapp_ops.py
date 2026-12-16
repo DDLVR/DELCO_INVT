@@ -190,6 +190,25 @@ def registrar_resultado_sync(stats: Optional[Dict[str, Any]], origen: str = 'man
             },
         )
         if not _created:
+            # Conservar cola_pendiente / canal para no perder pedidos de otro canal.
+            prev = ctrl.detalle if isinstance(ctrl.detalle, dict) else {}
+            for clave in (
+                'cola_pendiente',
+                'pedido_canal',
+                'canal_activo',
+                'pedido_force',
+                'pedido_origen',
+            ):
+                if clave in prev and clave not in detalle:
+                    detalle[clave] = prev[clave]
+            # #region agent log
+            try:
+                import json as _json, time as _time
+                with open(r'c:\Users\DelcoChile TI\Desktop\APPS PROG\DELCO_INVT\.cursor\debug-7618a8.log', 'a', encoding='utf-8') as _f:
+                    _f.write(_json.dumps({'sessionId': '7618a8', 'hypothesisId': 'H3', 'location': 'moreapp_ops.registrar_resultado_sync', 'message': 'preserve pending queue keys', 'data': {'kept_cola': isinstance(detalle.get('cola_pendiente'), list), 'cola_len': len(detalle.get('cola_pendiente') or []) if isinstance(detalle.get('cola_pendiente'), list) else 0, 'estado': estado}, 'timestamp': int(_time.time() * 1000), 'runId': 'post-fix'}) + '\n')
+            except Exception:
+                pass
+            # #endregion
             ctrl.estado = estado
             ctrl.origen = origen
             ctrl.fecha_sync = ahora

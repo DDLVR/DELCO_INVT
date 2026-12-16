@@ -146,13 +146,56 @@ def correr_receptor(
         recuperar_corriendo_trabados,
     )
 
-    # Recuperar jobs cortados + primera pasada
+    # Recuperar jobs cortados
     try:
         recuperar_corriendo_trabados()
     except Exception:
         logger.exception('Receptor: fallo al recuperar corriendo trabados')
-    _ciclo_api_una_vez(force=False)
-    _ciclo_ftps_una_vez()
+
+    def _procesar_urgente_una_vez() -> bool:
+        """Reclama en_cola (o promueve cola_pendiente) y ejecuta. True si ejecutó trabajo."""
+        pedido = reclamar_pedido_urgente()
+        if pedido is None:
+            if promover_siguiente_pendiente():
+                pedido = reclamar_pedido_urgente()
+        if pedido and not pedido.get('ya_corriendo'):
+            ejecutar_canal_reclamado(pedido)
+            return True
+        return False
+
+    def _hay_sync_activo() -> bool:
+        try:
+            from integraciones.models import MoreAppSyncControl
+
+            return MoreAppSyncControl.objects.filter(
+                clave=MoreAppSyncControl.CLAVE_DEFAULT,
+                estado__in=MoreAppSyncControl.ESTADOS_ACTIVOS,
+            ).exists()
+        except Exception:
+            return False
+
+    # Pedidos urgentes ANTES de ciclos periódicos (también en --once / cron).
+    hubo_urgente = False
+    try:
+        hubo_urgente = _procesar_urgente_una_vez()
+    except Exception:
+        logger.exception('Receptor: no se pudo procesar pedido urgente al arrancar')
+
+    # #region agent log
+    try:
+        from integraciones.models import MoreAppSyncControl as _MSC
+        _c = _MSC.objects.filter(clave=_MSC.CLAVE_DEFAULT).first()
+        import json as _json, time as _time
+        with open(r'c:\Users\DelcoChile TI\Desktop\APPS PROG\DELCO_INVT\.cursor\debug-7618a8.log', 'a', encoding='utf-8') as _f:
+            _f.write(_json.dumps({'sessionId': '7618a8', 'hypothesisId': 'H2', 'location': 'moreapp_receptor.correr_receptor', 'message': 'after urgent-first boot', 'data': {'once': bool(once), 'hubo_urgente': hubo_urgente, 'estado': getattr(_c, 'estado', None), 'force': (getattr(_c, 'detalle', None) or {}).get('pedido_force') if _c else None}, 'timestamp': int(_time.time() * 1000), 'runId': 'post-fix'}) + '\n')
+    except Exception:
+        pass
+    # #endregion
+
+    # Si no hubo pedido urgente, una pasada periódica (cron --once / arranque).
+    if not hubo_urgente and not _hay_sync_activo():
+        _ciclo_api_una_vez(force=False)
+        _ciclo_ftps_una_vez()
     if once:
         if httpd is not None:
             httpd.shutdown()
@@ -170,37 +213,31 @@ def correr_receptor(
             if time.monotonic() >= proximo_stale:
                 recuperar_corriendo_trabados()
                 proximo_stale = time.monotonic() + 60
-            pedido = reclamar_pedido_urgente()
-            if pedido and not pedido.get('ya_corriendo'):
-                ejecutar_canal_reclamado(pedido)
-                if pedido.get('canal') == CANAL_FTPS:
+            if _procesar_urgente_una_vez():
+                # Tras un urgente, retrasar el ciclo del canal ejecutado
+                from integraciones.models import MoreAppSyncControl
+
+                ctrl = MoreAppSyncControl.objects.filter(
+                    clave=MoreAppSyncControl.CLAVE_DEFAULT
+                ).first()
+                canal = ''
+                if ctrl is not None:
+                    det = ctrl.detalle if isinstance(ctrl.detalle, dict) else {}
+                    canal = str(det.get('pedido_canal') or det.get('canal_activo') or '')
+                if canal == CANAL_FTPS:
                     proximo_ftps = time.monotonic() + _intervalo_ftps()
                 else:
                     proximo_api = time.monotonic() + _intervalo_api()
-            elif not pedido:
-                promover_siguiente_pendiente()
         except Exception:
             logger.exception('Receptor: no se pudo procesar pedido urgente')
 
         # Ciclos periódicos solo si no hay pedido activo (en_cola/corriendo).
-        ocupado = False
-        try:
-            from integraciones.models import MoreAppSyncControl
-
-            ocupado = MoreAppSyncControl.objects.filter(
-                clave=MoreAppSyncControl.CLAVE_DEFAULT,
-                estado__in=MoreAppSyncControl.ESTADOS_ACTIVOS,
-            ).exists()
-        except Exception:
-            ocupado = False
-
+        ocupado = _hay_sync_activo()
         ahora = time.monotonic()
         if not ocupado and ahora >= proximo_api:
-            # Antes del ciclo API se volvió a consultar en_cola (arriba).
             _ciclo_api_una_vez(force=False)
             proximo_api = time.monotonic() + _intervalo_api()
         if not ocupado and ahora >= proximo_ftps:
-            # FTPS externo / registros: mismo respaldo de en_cola.
             _ciclo_ftps_una_vez()
             proximo_ftps = time.monotonic() + _intervalo_ftps()
         stop.wait(1.0)

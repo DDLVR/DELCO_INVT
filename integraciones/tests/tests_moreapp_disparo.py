@@ -20,9 +20,11 @@ class MoreAppDisparoColaTests(TestCase):
 		self.assertEqual(ctrl.estado, 'en_cola')
 
 		r2 = disparar_sync_urgente(CANAL_API, origen='manual_web', force=True)
-		self.assertTrue(r2.get('reutilizado'))
-		self.assertEqual(r2.get('via'), 'ya_activo')
+		# Mismo pedido en_cola: no crea otra fila; puede reavisar al receptor/local.
+		self.assertTrue(r2.get('accepted'))
 		self.assertEqual(MoreAppSyncControl.objects.filter(clave='moreapp').count(), 1)
+		ctrl.refresh_from_db()
+		self.assertEqual(ctrl.estado, 'en_cola')
 
 	def test_reclamar_pasa_a_corriendo_una_vez(self):
 		from integraciones.moreapp_disparo import (

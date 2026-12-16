@@ -41,6 +41,9 @@ _tmp_test_out.txt
 docs/_diagramas_tmp/
 # Archivos generados en runtime por la app
 Registros/
+# Evidencias MoreApp / FTPS (se regeneran con el sync; no versionar)
+media/moreapp_fotos/
+media/ftps_downloads/
 
 reset_mysql_password.py
 setup_mysql_user.py

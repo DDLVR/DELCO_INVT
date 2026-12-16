@@ -103,19 +103,29 @@ def sincronizar_informes_api(*, force: bool = False, pasadas: int = 1) -> Dict[s
     try:
         from web.moreapp_ops import registrar_resultado_sync
 
-        if int(stats.get('nuevos') or 0) or int(stats.get('errores') or 0):
-            registrar_resultado_sync(
-                {
-                    'nuevos': int(stats.get('nuevos') or 0),
-                    'duplicados': int(stats.get('omitidos') or 0),
-                    'alertas': 0,
-                    'errores': int(stats.get('errores') or 0),
-                    'omitidos': int(stats.get('omitidos') or 0),
-                    'carpetas_revisadas': int(stats.get('formularios') or 0),
-                    'modo': 'api',
-                },
-                origen='api_ingest',
-            )
+        nuevos = int(stats.get('nuevos') or 0)
+        errores = int(stats.get('errores') or 0)
+        # #region agent log
+        try:
+            import json as _json, time as _time
+            with open(r'c:\Users\DelcoChile TI\Desktop\APPS PROG\DELCO_INVT\.cursor\debug-7618a8.log', 'a', encoding='utf-8') as _f:
+                _f.write(_json.dumps({'sessionId': '7618a8', 'hypothesisId': 'H1', 'location': 'moreapp_canales.sincronizar_informes_api', 'message': 'api sync always registers terminal state', 'data': {'nuevos': nuevos, 'errores': errores, 'force': bool(force), 'runId': 'post-fix'}, 'timestamp': int(_time.time() * 1000), 'runId': 'post-fix'}) + '\n')
+        except Exception:
+            pass
+        # #endregion
+        # Siempre cerrar ciclo → ok|error (si no, queda corriendo y el poll no termina).
+        registrar_resultado_sync(
+            {
+                'nuevos': nuevos,
+                'duplicados': int(stats.get('omitidos') or 0),
+                'alertas': 0,
+                'errores': errores,
+                'omitidos': int(stats.get('omitidos') or 0),
+                'carpetas_revisadas': int(stats.get('formularios') or 0),
+                'modo': 'api',
+            },
+            origen='api_ingest',
+        )
     except Exception:
         logger.exception('No se pudo registrar estado sync API MoreApp')
     return stats
