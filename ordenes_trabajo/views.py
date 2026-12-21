@@ -679,9 +679,9 @@ def orden_detalle_view(request, pk):
         paso_operativo['accion_url'] = '/reportes/moreapp/'
 
     estados_revision = ('PENDIENTE_VALIDACION', 'REALIZADA_PENDIENTE_COMPROBACION')
-    puede_validar = usuario.rol in ['ADMIN', 'ADMINISTRATIVO'] and orden.estado in estados_revision
+    puede_validar = usuario.rol in ['ADMIN', 'ADMINISTRATIVO', 'SUPERVISOR'] and orden.estado in estados_revision
     puede_observar = usuario.rol == 'AUDITOR' and orden.estado in estados_revision
-    puede_reasignar = usuario.rol in ['ADMIN', 'ADMINISTRATIVO'] and not orden.eliminado
+    puede_reasignar = usuario.rol in ['ADMIN', 'ADMINISTRATIVO', 'SUPERVISOR'] and not orden.eliminado
 
     historial_ordenes_cliente = OrdenTrabajo.objects.none()
     if orden.cliente_id:
@@ -742,6 +742,9 @@ def orden_detalle_view(request, pk):
     if orden.medidor_id:
         medidor_instalado_sugerido = orden.medidor.serie
 
+    from catalogos.models import CatalogoDiagnostico
+
+    roles_gestion = ('ADMIN', 'ADMINISTRATIVO', 'SUPERVISOR')
     context = {
         'orden': orden,
         'adjuntos': adjuntos,
@@ -758,19 +761,19 @@ def orden_detalle_view(request, pk):
         'puede_crear_comprobante': puede_crear_comprobante,
         'medidor_retirado_sugerido': medidor_retirado_sugerido,
         'medidor_instalado_sugerido': medidor_instalado_sugerido,
-        'puede_editar': usuario.rol in ['ADMIN', 'ADMINISTRATIVO'],
+        'puede_editar': usuario.rol in roles_gestion,
         'puede_reasignar': puede_reasignar,
         'tecnicos': tecnicos,
         'puede_validar': puede_validar,
         'puede_observar': puede_observar,
-        'puede_finalizar': usuario.rol in ['ADMIN', 'ADMINISTRATIVO'] and orden.estado == 'VALIDADA',
+        'puede_finalizar': usuario.rol in roles_gestion and orden.estado == 'VALIDADA',
         'ordenes_derivadas': orden.ordenes_derivadas.filter(eliminado=False).order_by('-fecha_creacion'),
         'puede_eliminar': usuario.rol == 'ADMIN' and not orden.eliminado,
         'es_tecnico_responsable': orden.tecnico_responsable == usuario if orden.tecnico_responsable else False,
         'puede_editar_observaciones': puede_editar_observaciones_orden(orden, usuario),
         'puede_descargar_pdf_completado': orden.estado in ESTADOS_TERMINADOS,
         'puede_subir_respaldo_moreapp': (
-            usuario.rol in ['ADMIN', 'ADMINISTRATIVO']
+            usuario.rol in roles_gestion
             or (orden.tecnico_responsable_id == usuario.id)
         ) and orden.estado != 'CANCELADA',
         'tiene_informe_moreapp_sync': informes.filter(origen='MOREAPP').exists(),
@@ -780,6 +783,9 @@ def orden_detalle_view(request, pk):
             and not informes.filter(origen__in=['MOREAPP', 'RESPALDO_MOREAPP']).exists()
         ),
         'desde_terminadas': (request.GET.get('desde') or '').strip().lower() == 'terminadas',
+        'diagnosticos_catalogo': CatalogoDiagnostico.objects.filter(activo=True).order_by(
+            'categoria', 'orden', 'origen'
+        ),
     }
 
     # Volver: solo a terminadas si el usuario vino desde esa vista
@@ -863,6 +869,10 @@ def cambiar_estado_orden_view(request, pk):
     orden = get_object_or_404(OrdenTrabajo, pk=pk, eliminado=False)
     nuevo_estado = request.POST.get('nuevo_estado')
     observacion = request.POST.get('observacion_validacion', '').strip()
+    diagnostico_raw = (request.POST.get('diagnostico_id') or '').strip()
+    diagnostico_id = None
+    if diagnostico_raw.isdigit():
+        diagnostico_id = int(diagnostico_raw)
 
     if not orden.puede_cambiar_estado(request.user, nuevo_estado):
         messages.error(request, 'No tienes permiso para cambiar este estado')
@@ -873,7 +883,12 @@ def cambiar_estado_orden_view(request, pk):
         return _redirect_orden_detalle(request, pk)
 
     # La validación/rechazo siempre queda a nombre del usuario autenticado.
-    resultado = orden.cambiar_estado(request.user, nuevo_estado, razon=observacion)
+    resultado = orden.cambiar_estado(
+        request.user,
+        nuevo_estado,
+        razon=observacion,
+        diagnostico_id=diagnostico_id,
+    )
 
     if resultado['success']:
         sync_info = resultado.get('sync_inventario') or {}
@@ -1118,7 +1133,7 @@ def orden_registrar_equipos_view(request, pk):
 def _requiere_admin_ordenes(view_func):
     """Solo ADMIN o ADMINISTRATIVO pueden gestionar órdenes masivamente."""
     def wrapper(request, *args, **kwargs):
-        if request.user.rol not in ['ADMIN', 'ADMINISTRATIVO']:
+        if request.user.rol not in ['ADMIN', 'ADMINISTRATIVO', 'SUPERVISOR']:
             if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or 'application/json' in request.headers.get('Accept', ''):
                 return JsonResponse({'success': False, 'message': 'Sin permisos'}, status=403)
             messages.error(request, 'No tienes permisos para esta acción')
@@ -1130,12 +1145,15 @@ def _requiere_admin_ordenes(view_func):
 @_requiere_admin_ordenes
 @require_POST
 def ordenes_importar_view(request):
-    """Importación masiva de órdenes desde Excel."""
+    """Importación masiva de órdenes desde Excel o CSV."""
     archivo = request.FILES.get('archivo')
     if not archivo:
         return JsonResponse({'success': False, 'message': 'No se seleccionó ningún archivo'})
 
     try:
+        from importaciones.utils import normalizar_archivo_importacion
+
+        archivo = normalizar_archivo_importacion(archivo)
         importacion = importar_ordenes_excel(archivo, request.user)
         errores_resumen = []
         if importacion.fallidas > 0:

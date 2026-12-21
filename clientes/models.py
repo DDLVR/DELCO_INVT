@@ -294,6 +294,21 @@ class Cliente(models.Model):
         default='',
         help_text='Motivo obligatorio cuando hay restricción (bloqueada, fuera de servicio, deshabitado, etc.)',
     )
+
+    derivado_disciplina_mercado = models.BooleanField(
+        default=False,
+        help_text='Cliente derivado a Disciplina de Mercado (PDF §7/§9)',
+    )
+    derivado_disciplina_motivo = models.TextField(
+        blank=True,
+        default='',
+        help_text='Motivo de la derivación a Disciplina de Mercado',
+    )
+    derivado_disciplina_fecha = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text='Fecha de la última derivación a Disciplina de Mercado',
+    )
     
     fecha_registro = models.DateField(
         null=True,

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from django.conf import settings
 from django.core.cache import cache
@@ -107,8 +107,12 @@ def ingest_submission_items(
             cupo_nuevos += 1
         seleccion.append((item, sid, ya_existe))
 
-    # Movimientos de inventario en orden cronológico: la visita más reciente define el estado final.
-    seleccion.sort(key=lambda par: _fecha_item(par[0]))
+    # Inventario: cronológico (la visita más reciente define el estado).
+    # Solo validación: más nuevos primero (la cola operativa no debe empezar por el histórico).
+    seleccion.sort(
+        key=lambda par: _fecha_item(par[0]),
+        reverse=not bool(mover_inventario),
+    )
     # Un informe histórico que se registra tarde (lista, exportación) no debe reescribir el stock actual.
     limite_llegada = (time.time() - _DIAS_LLEGADA_INVENTARIO * 86400) * 1000
     for item, sid, ya_existe in seleccion:
@@ -204,6 +208,9 @@ _HECHOS_RECIENTES = "moreapp:validacion_recientes_hechos"
 _DIAS_RECIENTES = 7
 _PAGINAS_RECIENTES = 6
 _PRESUPUESTO_RECIENTES = 20.0
+# «Traer ahora» (force): hay ~80 formularios; telemetría Delco suele ir al final
+# del catálogo y con 20s + fotos nunca se alcanzaba.
+_PRESUPUESTO_FORCE_RECIENTES = 120.0
 
 
 def intervalo_ingest_validacion() -> int:
@@ -220,6 +227,20 @@ def intervalo_ingest_validacion() -> int:
 def _nombre_formulario(form: Dict[str, Any]) -> str:
     meta = form.get("meta") if isinstance(form.get("meta"), dict) else {}
     return str(meta.get("name") or form.get("name") or form.get("id") or "").strip()
+
+
+def _prioridad_ingest_form(form: Dict[str, Any]) -> Tuple[int, str]:
+    """Orden de barrido: primero lo que más llega a Validación (telemetría Delco)."""
+    nombre = _nombre_formulario(form).lower()
+    if "informe de telemetr" in nombre and "delco" in nombre:
+        grupo = 0
+    elif "telemetr" in nombre:
+        grupo = 1
+    elif "verific" in nombre and "medidor" in nombre:
+        grupo = 2
+    else:
+        grupo = 5
+    return (grupo, nombre)
 
 
 def _submissions_recientes(form_id: str, desde_ms: float) -> List[Dict[str, Any]]:
@@ -253,7 +274,10 @@ def _submissions_recientes(form_id: str, desde_ms: float) -> List[Dict[str, Any]
     return recientes
 
 
-def ingest_formularios_recientes_si_corresponde() -> Optional[Dict[str, int]]:
+def ingest_formularios_recientes_si_corresponde(
+    *,
+    presupuesto_segundos: Optional[float] = None,
+) -> Optional[Dict[str, int]]:
     """Trae a validación los informes recientes de todos los formularios que están llegando.
 
     La cola no depende solo de los formularios asignados: revisa cada formulario activo
@@ -267,10 +291,16 @@ def ingest_formularios_recientes_si_corresponde() -> Optional[Dict[str, int]]:
         return None
     if cache.get(_CACHE_RECIENTES):
         return None
-    if not cache.add(_LOCK_RECIENTES, 1, 45):
+    tope = float(
+        _PRESUPUESTO_RECIENTES
+        if presupuesto_segundos is None
+        else max(5.0, float(presupuesto_segundos))
+    )
+    # Lock >= presupuesto para no solapar otra tirada a mitad de force.
+    if not cache.add(_LOCK_RECIENTES, 1, max(45, int(tope) + 30)):
         return None
     try:
-        return _ingest_formularios_recientes()
+        return _ingest_formularios_recientes(presupuesto_segundos=tope)
     except Exception:
         logger.exception("No se pudieron traer los informes recientes para validar")
         return None
@@ -306,12 +336,17 @@ def traer_informes_recientes(*, force: bool = False, pasadas: int = 3) -> Dict[s
         return total
     if forzar:
         invalidar_cache_ingest_recientes()
+    presupuesto = _PRESUPUESTO_FORCE_RECIENTES if forzar else _PRESUPUESTO_RECIENTES
     tope = max(1, min(int(pasadas or 1), 8))
     for _ in range(tope):
         if cache.get(_CACHE_RECIENTES) and not forzar:
             break
+        stats = ingest_formularios_recientes_si_corresponde(
+            presupuesto_segundos=presupuesto,
+        )
+        # Tras la 1.ª pasada force, las siguientes siguen con el mismo tope
+        # pero sin re-invalidar hechos (avanzan el catálogo).
         forzar = False
-        stats = ingest_formularios_recientes_si_corresponde()
         total["pasadas"] += 1
         if not stats:
             if cache.get(_LOCK_RECIENTES) or cache.get(_CACHE_RECIENTES):
@@ -330,10 +365,18 @@ def _ttl_quiet_recientes() -> int:
     return max(intervalo_ingest_validacion() * 4, 120)
 
 
-def _ingest_formularios_recientes() -> Dict[str, int]:
+def _ingest_formularios_recientes(
+    *,
+    presupuesto_segundos: Optional[float] = None,
+) -> Dict[str, int]:
     """Secuencial (sin ThreadPool): estable con autoreload y Passenger."""
     from integraciones.moreapp_api import MoreAppApiConfigError, MoreAppApiError, list_all_forms
 
+    tope = float(
+        _PRESUPUESTO_RECIENTES
+        if presupuesto_segundos is None
+        else max(5.0, float(presupuesto_segundos))
+    )
     total = {"nuevos": 0, "omitidos": 0, "errores": 0, "formularios": 0}
     forms = [
         form for form in list_all_forms()
@@ -350,6 +393,7 @@ def _ingest_formularios_recientes() -> Dict[str, int]:
         if str(form.get("id") or "").strip() not in hechos
         and str(form.get("status") or "ACTIVE").upper() == "ACTIVE"
     ]
+    pendientes.sort(key=_prioridad_ingest_form)
     if not pendientes:
         quiet = _ttl_quiet_recientes()
         cache.set(_CACHE_RECIENTES, 1, quiet)
@@ -362,7 +406,7 @@ def _ingest_formularios_recientes() -> Dict[str, int]:
     consultados = []
 
     for form in pendientes:
-        if time.monotonic() - inicio > _PRESUPUESTO_RECIENTES and consultados:
+        if time.monotonic() - inicio > tope and consultados:
             break
         form_id = str(form.get("id") or "").strip()
         try:

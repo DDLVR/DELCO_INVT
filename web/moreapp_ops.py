@@ -280,16 +280,46 @@ def construir_ops_status_moreapp() -> Dict[str, Any]:
     ultimo_registro = None
     try:
         from ordenes_trabajo.models import IntegracionMoreApp
+        from web.validacion_informes import fecha_envio_moreapp
 
-        reg = (
-            IntegracionMoreApp.objects.order_by('-fecha_recepcion')
-            .only('fecha_recepcion', 'nombre_formulario', 'numero_correlativo')
-            .first()
+        # Entre los más recién llegados, mostrar el de envío más reciente
+        # (no el último en llegar al sistema: un histórico puede llegar tarde).
+        candidatos = list(
+            IntegracionMoreApp.objects.filter(eliminado=False)
+            .order_by('-fecha_recepcion')
+            .only(
+                'id',
+                'fecha_recepcion',
+                'nombre_formulario',
+                'numero_correlativo',
+                'datos_recibidos',
+            )[:50]
         )
-        if reg and reg.fecha_recepcion:
+        reg = None
+        envio = None
+        for cand in candidatos:
+            cand_envio = fecha_envio_moreapp(cand)
+            if cand_envio is None:
+                if reg is None:
+                    reg = cand
+                continue
+            if envio is None or cand_envio > envio:
+                reg = cand
+                envio = cand_envio
+        if reg is not None:
+            llegada = reg.fecha_recepcion
+            envio_local = timezone.localtime(envio) if envio is not None else None
+            llegada_local = timezone.localtime(llegada) if llegada is not None else None
             ultimo_registro = {
-                'fecha': reg.fecha_recepcion.isoformat(),
-                'fecha_texto': timezone.localtime(reg.fecha_recepcion).strftime('%d/%m/%Y %H:%M'),
+                'id': reg.pk,
+                'fecha': (llegada.isoformat() if llegada else ''),
+                'fecha_texto': (
+                    llegada_local.strftime('%d/%m/%Y %H:%M') if llegada_local else ''
+                ),
+                'fecha_envio': envio.isoformat() if envio is not None else '',
+                'fecha_envio_texto': (
+                    envio_local.strftime('%d/%m/%Y %H:%M') if envio_local else ''
+                ),
                 'formulario': reg.nombre_formulario or '',
                 'correlativo': reg.numero_correlativo,
             }

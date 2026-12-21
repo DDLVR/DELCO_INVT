@@ -145,6 +145,7 @@ except ImportError:  # pragma: no cover - compat deploy parcial
 from importaciones.utils import (
     importar_equipos_excel,
     importar_clientes_excel,
+    normalizar_archivo_importacion,
     exportar_equipos_excel,
     exportar_equipos_excel_completo,
     generar_plantilla_inventario,
@@ -166,6 +167,7 @@ from web.services.validators import (
     validate_restriccion_con_justificacion,
 )
 from web.services.dashboard_metrics import (
+    build_kpis_operacionales_pdf,
     build_kpis_tareas_moreapp,
     build_panel_alarmas_analistas,
     count_clientes_con_ip_duplicada,
@@ -515,6 +517,11 @@ def dashboard_view(request):
         context['clientes_medidor_duplicado'] = next((a['count'] for a in alarmas if a['key'] == 'medidor_duplicado'), 0)
         context['clientes_pendientes_stb'] = next((a['count'] for a in alarmas if a['key'] == 'pendiente_stb'), 0)
         context['clientes_pendientes_sci4'] = next((a['count'] for a in alarmas if a['key'] == 'pendiente_sci4'), 0)
+        context['kpis_operacionales'] = cache_get_or_set(
+            'dashboard:kpis_operacionales_pdf',
+            build_kpis_operacionales_pdf,
+            TTL_CORTO,
+        )
         
         # Usuarios
         def _kpis_inventario_dashboard():
@@ -1038,6 +1045,10 @@ def validacion_moreapp_view(request):
         descarga_estado = 'pendientes'
     else:
         descarga_estado = 'validados'
+    from web.moreapp_ops import construir_ops_status_moreapp
+    from django.utils import timezone as _tz_updates
+
+    ultimo_registro = construir_ops_status_moreapp().get('ultimo_registro')
     return render(request, 'operacional/validacion_moreapp.html', {
         'registros': registros,
         'page_obj': page_obj,
@@ -1068,11 +1079,38 @@ def validacion_moreapp_view(request):
         'descarga_hasta': descarga_hasta,
         'validacion_ingest_seconds': int(getattr(settings, 'MOREAPP_VALIDACION_INGEST_SECONDS', 25) or 25),
         'receptor_enabled': bool(getattr(settings, 'MOREAPP_RECEPTOR_ENABLED', False)),
+        'ultimo_registro': ultimo_registro,
+        'updates_since': _tz_updates.now().isoformat(),
+        'updates_after_id': max((getattr(r, 'pk', 0) or 0) for r in registros) if registros else 0,
     })
 
 
 def _flag_truthy(valor) -> bool:
     return str(valor or '').strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+@login_required
+@role_required(['ADMIN', 'ADMINISTRATIVO'])
+@require_http_methods(["GET"])
+def validacion_moreapp_updates_view(request):
+    """Polling incremental: solo MySQL (nuevos/cambios + contadores). No dispara sync."""
+    from web.moreapp_updates import snapshot_cambios
+
+    payload = snapshot_cambios(
+        request.user,
+        since_raw=request.GET.get('since'),
+        after_id_raw=request.GET.get('after_id') or request.GET.get('since_id'),
+        limit=request.GET.get('limit') or 40,
+    )
+    # #region agent log
+    try:
+        import json as _json, time as _time
+        with open(r'c:\Users\DelcoChile TI\Desktop\APPS PROG\DELCO_INVT\.cursor\debug-7618a8.log', 'a', encoding='utf-8') as _f:
+            _f.write(_json.dumps({'sessionId': '7618a8', 'hypothesisId': 'H1', 'location': 'web.views.validacion_moreapp_updates_view', 'message': 'updates poll', 'data': {'since': request.GET.get('since'), 'after_id': request.GET.get('after_id'), 'nuevos': len(payload.get('nuevos') or []), 'cambios': len(payload.get('cambios') or []), 'por_validar': (payload.get('contadores') or {}).get('por_validar')}, 'timestamp': int(_time.time() * 1000), 'runId': 'verify-recepcion'}) + '\n')
+    except Exception:
+        pass
+    # #endregion
+    return JsonResponse(payload)
 
 
 @login_required
@@ -1145,6 +1183,7 @@ def validacion_moreapp_sync_view(request):
         'sync_ok': sync_estado == 'ok',
         'sync_error': sync_estado == 'error',
         'sync_ultimo_error': str(ops.get('sync_ultimo_error') or ''),
+        'ultimo_registro': ops.get('ultimo_registro'),
         'poll': poll,
         'disparo': disparo,
     }
@@ -3009,7 +3048,8 @@ def inventario_importar_view(request):
         else:
             tipo_nombre = 'MEDIDORES'
         
-        # Realizar importación
+        # Realizar importación (.xlsx o .csv)
+        archivo = normalizar_archivo_importacion(archivo)
         importacion = importar_equipos_excel(archivo, request.user, tipo_nombre)
         
         # Obtener resumen de errores si hay fallidas
@@ -3547,7 +3587,7 @@ def usuarios_list_view(request):
     """Listar todos los usuarios activos y pasar roles para filtro select"""
     from usuarios.models import Usuario
     usuarios = Usuario.objects.filter(is_active=True).order_by('nombre_interno')
-    roles_order = ['ADMIN', 'ADMINISTRATIVO', 'TECNICO', 'GERENCIA', 'AUDITOR', 'PREVENCIONISTA']
+    roles_order = ['ADMIN', 'ADMINISTRATIVO', 'SUPERVISOR', 'TECNICO', 'GERENCIA', 'AUDITOR', 'SOLO_LECTURA', 'PREVENCIONISTA']
     context = {
         'usuarios': usuarios,
         'roles_order': roles_order,
@@ -3602,7 +3642,7 @@ def usuario_crear_view(request):
             messages.error(request, f"Error al crear usuario: {str(e)}")
             return redirect('usuario_crear')
     
-    roles = ['ADMIN', 'ADMINISTRATIVO', 'TECNICO', 'GERENCIA', 'AUDITOR', 'PREVENCIONISTA']
+    roles = ['ADMIN', 'ADMINISTRATIVO', 'SUPERVISOR', 'TECNICO', 'GERENCIA', 'AUDITOR', 'SOLO_LECTURA', 'PREVENCIONISTA']
     context = {'roles': roles, 'seccion_usuarios': 'interno'}
     return render(request, 'usuarios/crear.html', context)
 
@@ -3652,7 +3692,7 @@ def usuario_editar_view(request, pk):
         messages.success(request, "Usuario actualizado correctamente")
         return redirect('usuarios_list')
     
-    roles = ['ADMIN', 'ADMINISTRATIVO', 'TECNICO', 'GERENCIA', 'AUDITOR', 'PREVENCIONISTA']
+    roles = ['ADMIN', 'ADMINISTRATIVO', 'SUPERVISOR', 'TECNICO', 'GERENCIA', 'AUDITOR', 'SOLO_LECTURA', 'PREVENCIONISTA']
     context = {
         'usuario': usuario,
         'roles': roles,
@@ -3792,7 +3832,7 @@ def clientes_list_view(request):
 
     from web.services.dashboard_metrics import ALARMAS_CLIENTES_LABELS
     alarma_label = ALARMAS_CLIENTES_LABELS.get(alarma, '')
-    puede_editar = request.user.rol in ['ADMIN', 'ADMINISTRATIVO']
+    puede_editar = request.user.rol in ['ADMIN', 'ADMINISTRATIVO', 'SUPERVISOR']
 
     context = {
         'clientes': page_obj.object_list,
@@ -3872,7 +3912,7 @@ def clientes_exportar_view(request):
 
 
 @login_required
-@role_required(['ADMIN', 'ADMINISTRATIVO'])
+@role_required(['ADMIN', 'ADMINISTRATIVO', 'SUPERVISOR'])
 def clientes_importar_view(request):
     """Importar clientes desde archivo Excel."""
     archivo = request.FILES.get('archivo')
@@ -3882,10 +3922,11 @@ def clientes_importar_view(request):
         return JsonResponse({'success': False, 'message': 'No se seleccionó ningún archivo'})
 
     filename = getattr(archivo, 'name', '')
-    if not filename.lower().endswith('.xlsx'):
-        return JsonResponse({'success': False, 'message': 'Solo se aceptan archivos Excel .xlsx'})
+    if not filename.lower().endswith(('.xlsx', '.csv')):
+        return JsonResponse({'success': False, 'message': 'Solo se aceptan archivos Excel .xlsx o CSV .csv'})
 
     try:
+        archivo = normalizar_archivo_importacion(archivo)
         importacion = importar_clientes_excel(archivo, request.user, sincronizar_completo=sincronizar_completo)
         errores = list(importacion.errores.values_list('motivo', flat=True).distinct()[:30])
         advertencias = list(dict.fromkeys(getattr(importacion, 'warnings', [])))[:40]
@@ -4603,7 +4644,7 @@ def cliente_editar_view(request, pk):
 
 
 @login_required
-@role_required(['ADMIN', 'ADMINISTRATIVO'])
+@role_required(['ADMIN', 'ADMINISTRATIVO', 'SUPERVISOR'])
 @require_POST
 def cliente_marcar_sci4_actualizado_view(request, pk):
     """Confirma revisión externa en SCi4: pasa estado a ACTUALIZADO."""
@@ -4639,6 +4680,96 @@ def cliente_marcar_sci4_actualizado_view(request, pk):
         messages.success(request, mensaje)
     else:
         messages.info(request, mensaje)
+    return redirect('cliente_historial', pk=pk)
+
+
+@login_required
+@role_required(['ADMIN', 'ADMINISTRATIVO', 'SUPERVISOR'])
+@require_POST
+def cliente_marcar_stb_actualizado_view(request, pk):
+    """Confirma revisión externa en StarBeat (STB): pasa estado a ACTUALIZADO."""
+    from clientes.stb import marcar_stb_actualizado
+
+    cliente = get_object_or_404(Cliente, pk=pk, activo=True)
+    motivo = (request.POST.get('motivo') or '').strip() or 'Validación externa en StarBeat (STB) confirmada'
+    cambiado = marcar_stb_actualizado(
+        cliente,
+        actor_id=getattr(request.user, 'id', None),
+        reason=motivo,
+    )
+
+    quiere_json = (
+        request.POST.get('ajax') == '1'
+        or 'application/json' in (request.headers.get('Accept') or '').lower()
+        or (request.headers.get('X-Requested-With') or '') == 'XMLHttpRequest'
+    )
+    if cambiado:
+        mensaje = f'Cliente {cliente.numero_cliente} marcado como actualizado en STB.'
+    else:
+        mensaje = f'Cliente {cliente.numero_cliente} ya estaba actualizado en STB.'
+
+    if quiere_json:
+        return JsonResponse({
+            'success': True,
+            'message': mensaje,
+            'estado_stb': cliente.estado_stb,
+            'cambiado': cambiado,
+        })
+
+    if cambiado:
+        messages.success(request, mensaje)
+    else:
+        messages.info(request, mensaje)
+    return redirect('cliente_historial', pk=pk)
+
+
+@login_required
+@role_required(['ADMIN', 'ADMINISTRATIVO', 'SUPERVISOR'])
+@require_POST
+def cliente_derivar_disciplina_view(request, pk):
+    """Marca o quita derivación a Disciplina de Mercado (PDF §7/§9)."""
+    from django.utils import timezone
+    from web.services.audit import AuditEvent, register_audit_event
+
+    cliente = get_object_or_404(Cliente, pk=pk, activo=True)
+    activar = (request.POST.get('activar') or '1').strip() != '0'
+    motivo = (request.POST.get('motivo') or '').strip()
+    anterior = bool(cliente.derivado_disciplina_mercado)
+
+    if activar:
+        if not motivo and not anterior:
+            messages.error(request, 'Indica el motivo de la derivación a Disciplina de Mercado.')
+            return redirect('cliente_historial', pk=pk)
+        cliente.derivado_disciplina_mercado = True
+        if motivo:
+            cliente.derivado_disciplina_motivo = motivo
+        if not cliente.derivado_disciplina_fecha:
+            cliente.derivado_disciplina_fecha = timezone.now()
+    else:
+        cliente.derivado_disciplina_mercado = False
+
+    cliente.save(update_fields=[
+        'derivado_disciplina_mercado',
+        'derivado_disciplina_motivo',
+        'derivado_disciplina_fecha',
+        'fecha_actualizacion',
+    ])
+    register_audit_event(
+        AuditEvent(
+            actor_id=getattr(request.user, 'id', None),
+            action='CLIENT_UPDATE',
+            entity='Cliente',
+            entity_id=str(cliente.id),
+            field_name='derivado_disciplina_mercado',
+            old_value=str(anterior),
+            new_value=str(cliente.derivado_disciplina_mercado),
+            reason=motivo or ('Derivación activada' if activar else 'Derivación retirada'),
+        )
+    )
+    if activar:
+        messages.success(request, f'Cliente {cliente.numero_cliente} derivado a Disciplina de Mercado.')
+    else:
+        messages.info(request, f'Se retiró la derivación de Disciplina de Mercado del cliente {cliente.numero_cliente}.')
     return redirect('cliente_historial', pk=pk)
 
 @login_required
@@ -4993,7 +5124,7 @@ def cliente_historial_view(request, pk):
         if (p or '').strip() and not es_sin_proyecto(p)
     }, key=lambda x: x.casefold())
 
-    puede_editar = request.user.rol in ['ADMIN', 'ADMINISTRATIVO']
+    puede_editar = request.user.rol in ['ADMIN', 'ADMINISTRATIVO', 'SUPERVISOR']
     adjuntos_cliente = list(
         ClienteAdjunto.objects.filter(cliente=cliente, eliminado=False)
         .select_related('subido_por')

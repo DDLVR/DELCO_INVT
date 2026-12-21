@@ -562,8 +562,10 @@ def drenar_en_cola_local_si_aplica() -> bool:
     if bool(getattr(settings, 'MOREAPP_RECEPTOR_ENABLED', False)):
         return False
 
-    # H6: poll ve corriendo muerto tras reload o worker colgado.
-    recuperado = recuperar_corriendo_trabados(stale_seconds=90)
+    # H6: solo recuperar corriendo zombie (reload / hilo muerto).
+    # No usar 90s aquí: Traer ahora con fotos suele superar 90s y el poll
+    # cortaba una corrida viva → «no llegan» / estado raro.
+    recuperado = recuperar_corriendo_trabados(stale_seconds=_stale_seconds())
     # #region agent log
     try:
         import json as _json, time as _time

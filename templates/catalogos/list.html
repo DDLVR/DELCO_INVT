@@ -12,6 +12,13 @@
             Guía de la intranet actual: el técnico recibe la tarea en MoreApp, no por correo.
             Incluye fallos de envío, listado y terreno (medidor, SIM, módem).
         </p>
+        {% if puede_gestionar %}
+        <div class="mt-2">
+          <a href="{% url 'catalogo_diagnostico_crear' %}" class="btn btn-sm btn-primary">
+            <i class="bi bi-plus-lg"></i> Nuevo diagnóstico
+          </a>
+        </div>
+        {% endif %}
     </div>
 
     <div class="card shadow-sm mb-3 delco-panel-card">
@@ -65,18 +72,30 @@
                         <th>Categoría</th>
                         <th>Origen / Causa</th>
                         <th>Qué hacer</th>
+                        {% if puede_gestionar %}<th class="text-end">Acciones</th>{% endif %}
                     </tr>
                 </thead>
                 <tbody>
                     {% for item in items %}
-                    <tr>
+                    <tr class="{% if not item.activo %}opacity-50{% endif %}">
                         <td><span class="badge bg-secondary">{{ item.get_categoria_display }}</span></td>
-                        <td>{{ item.origen }}</td>
+                        <td>{{ item.origen }}{% if not item.activo %} <span class="badge bg-light text-muted">Inactivo</span>{% endif %}</td>
                         <td>{{ item.solucion }}</td>
+                        {% if puede_gestionar %}
+                        <td class="text-end text-nowrap">
+                          <a href="{% url 'catalogo_diagnostico_editar' item.pk %}" class="btn btn-sm btn-outline-primary">Editar</a>
+                          {% if item.activo %}
+                          <form method="post" action="{% url 'catalogo_diagnostico_desactivar' item.pk %}" class="d-inline">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-sm btn-outline-secondary">Desactivar</button>
+                          </form>
+                          {% endif %}
+                        </td>
+                        {% endif %}
                     </tr>
                     {% empty %}
                     <tr>
-                        <td colspan="3" class="text-center text-muted py-4">No hay registros en el catálogo.</td>
+                        <td colspan="{% if puede_gestionar %}4{% else %}3{% endif %}" class="text-center text-muted py-4">No hay registros en el catálogo.</td>
                     </tr>
                     {% endfor %}
                 </tbody>

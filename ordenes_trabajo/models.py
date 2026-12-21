@@ -7,22 +7,32 @@ class OrdenTrabajo(models.Model):
     """Orden de trabajo con flujo operativo"""
 
     ESTADO_CHOICES = [
-        ('CREADA', 'Creada'),
+        ('CREADA', 'Ingresada'),  # PDF §5
         ('ASIGNADA', 'Asignada'),
-        ('EN_EJECUCION', 'En ejecución'),
+        ('EN_EJECUCION', 'En terreno'),  # PDF §5
         ('REASIGNADA', 'Reasignada'),
         ('MANTENIMIENTO', 'Mantenimiento'),
-        ('REALIZADA', 'Realizada'),
+        ('PENDIENTE_ACCESO', 'Pendiente por acceso'),
+        ('PENDIENTE_SISTEMA', 'Pendiente por sistema'),
+        ('PENDIENTE_CLIENTE', 'Pendiente por cliente'),
+        ('PENDIENTE_MATERIAL', 'Pendiente por material'),
+        ('REALIZADA', 'Ejecutada'),
+        ('EJECUTADA_OBSERVACIONES', 'Ejecutada con observaciones'),
         ('REALIZADA_PENDIENTE_COMPROBACION', 'Realizada - Pendiente comprobación'),
         ('PENDIENTE_VALIDACION', 'Pendiente validación'),
         ('VALIDADA', 'Validada'),
         ('OBSERVADA', 'Observada'),
         ('FINALIZADA', 'Finalizada'),
-        ('CANCELADA', 'Cancelada'),
+        ('CERRADA_SIN_EJECUTAR', 'Cerrada sin ejecutar'),
+        ('DERIVADA', 'Derivada a otra área'),
+        ('CANCELADA', 'Anulada'),
+        ('ANULADA', 'Anulada'),
     ]
 
     ESTADOS_ABIERTOS = {
         'CREADA', 'ASIGNADA', 'EN_EJECUCION', 'REASIGNADA', 'MANTENIMIENTO',
+        'PENDIENTE_ACCESO', 'PENDIENTE_SISTEMA', 'PENDIENTE_CLIENTE', 'PENDIENTE_MATERIAL',
+        'DERIVADA',
     }
 
     TIPO_TRABAJO_CHOICES = [
@@ -89,6 +99,15 @@ class OrdenTrabajo(models.Model):
         help_text='Observaciones del técnico durante la ejecución'
     )
 
+    diagnostico = models.ForeignKey(
+        'catalogos.CatalogoDiagnostico',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='ordenes',
+        help_text='Diagnóstico estandarizado al cerrar/ejecutar (PDF §10)',
+    )
+
     # Proyecto / carga administrativa asociada al trabajo (independiente del cliente)
     proyecto_carga_administrativa = models.CharField(
         max_length=255,
@@ -110,7 +129,7 @@ class OrdenTrabajo(models.Model):
         Usuario,
         on_delete=models.PROTECT,
         related_name='ordenes_responsable',
-        limit_choices_to={'rol__in': ['TECNICO', 'ADMINISTRATIVO']},
+        limit_choices_to={'rol__in': ['TECNICO', 'ADMINISTRATIVO', 'SUPERVISOR']},
         null=True,
         blank=True,
     )
@@ -202,32 +221,39 @@ class OrdenTrabajo(models.Model):
     
     def puede_cambiar_estado(self, usuario, nuevo_estado):
         """Valida si usuario puede cambiar a nuevo_estado"""
+        roles_gestion = ('ADMIN', 'ADMINISTRATIVO', 'SUPERVISOR')
 
         if nuevo_estado == 'VALIDADA':
-            return usuario.rol in ['ADMIN', 'ADMINISTRATIVO']
+            return usuario.rol in roles_gestion
         if nuevo_estado == 'OBSERVADA':
-            return usuario.rol in ['ADMIN', 'ADMINISTRATIVO', 'AUDITOR']
+            return usuario.rol in ('ADMIN', 'ADMINISTRATIVO', 'SUPERVISOR', 'AUDITOR')
 
-        # ADMIN y ADMINISTRATIVO pueden todo lo demás
-        if usuario.rol in ['ADMIN', 'ADMINISTRATIVO']:
+        # Gestión puede todo lo demás
+        if usuario.rol in roles_gestion:
             return True
 
         # TECNICO responsable (permisos limitados)
         if usuario.rol == 'TECNICO' and usuario == self.tecnico_responsable:
-            # Puede cambiar a EN_EJECUCION
             if nuevo_estado == 'EN_EJECUCION':
                 return True
-            # Puede marcar como realizada o finalizada
-            if nuevo_estado in ['REALIZADA', 'FINALIZADA']:
+            if nuevo_estado in (
+                'REALIZADA', 'EJECUTADA_OBSERVACIONES', 'FINALIZADA',
+                'PENDIENTE_ACCESO', 'PENDIENTE_CLIENTE', 'PENDIENTE_MATERIAL',
+            ):
                 return True
-            # Puede solicitar reasignación (una sola vez)
             if nuevo_estado in ['REASIGNADA', 'MANTENIMIENTO']:
                 if not self.tecnico_solicito_reasignacion:
                     return True
 
         return False
 
-    def cambiar_estado(self, usuario, nuevo_estado, razon=''):
+    ESTADOS_CON_DIAGNOSTICO = {
+        'REALIZADA', 'EJECUTADA_OBSERVACIONES', 'FINALIZADA',
+        'CERRADA_SIN_EJECUTAR', 'DERIVADA', 'PENDIENTE_ACCESO',
+        'PENDIENTE_SISTEMA', 'PENDIENTE_CLIENTE', 'PENDIENTE_MATERIAL',
+    }
+
+    def cambiar_estado(self, usuario, nuevo_estado, razon='', diagnostico_id=None):
         """Cambia estado validando permisos"""
         nuevo_estado_label = dict(self.ESTADO_CHOICES).get(nuevo_estado, nuevo_estado)
         if not self.puede_cambiar_estado(usuario, nuevo_estado):
@@ -236,13 +262,22 @@ class OrdenTrabajo(models.Model):
                 'mensaje': f'No tienes permiso para cambiar a "{nuevo_estado_label}"'
             }
 
+        if nuevo_estado in self.ESTADOS_CON_DIAGNOSTICO and not (diagnostico_id or self.diagnostico_id):
+            return {
+                'success': False,
+                'mensaje': 'Selecciona un diagnóstico del catálogo antes de cerrar o dejar pendiente la OT.',
+            }
+
         estado_anterior = self.estado
         self.estado = nuevo_estado
 
         from django.utils import timezone
         from web.services.audit import AuditEvent, register_audit_event
 
-        if nuevo_estado in ['REALIZADA', 'FINALIZADA']:
+        if diagnostico_id:
+            self.diagnostico_id = diagnostico_id
+
+        if nuevo_estado in ['REALIZADA', 'EJECUTADA_OBSERVACIONES', 'FINALIZADA', 'CERRADA_SIN_EJECUTAR']:
             if not self.fecha_fin_ejecucion:
                 self.fecha_fin_ejecucion = timezone.now()
         if nuevo_estado == 'FINALIZADA':

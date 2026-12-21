@@ -6,8 +6,11 @@
 (function () {
   'use strict';
 
-  if (window.__delcoNavGuardInstalled) return;
+  // Reinstalar si la versión del shell es antigua (misma pestaña con JS cacheado).
+  var NAV_GUARD_VERSION = 8;
+  if (window.__delcoNavGuardInstalled && window.__delcoNavGuardVersion >= NAV_GUARD_VERSION) return;
   window.__delcoNavGuardInstalled = true;
+  window.__delcoNavGuardVersion = NAV_GUARD_VERSION;
 
   var pendingHref = null;
   var inflight = null;
@@ -309,8 +312,14 @@
     opts = opts || {};
     var abs = normalizeHref(href);
     if (!abs) return;
-    if (urlKey(abs) === currentKey() && opts.history !== 'none') {
+    // Antes: misma URL = no-op y la página quedaba con HTML/JS viejo para siempre
+    // (Validación seguía polleando /sync/ y nunca cargaba /updates/).
+    // Ahora se re-fetcha; usar skipIfSame:true solo si se quiere el no-op.
+    if (urlKey(abs) === currentKey() && opts.skipIfSame && opts.history !== 'none') {
       return;
+    }
+    if (urlKey(abs) === currentKey() && !opts.history) {
+      opts.history = 'replace';
     }
 
     if (inflight && inflight.abort) {
@@ -408,7 +417,9 @@
     if (ev.persisted) resetGuard();
   });
 
-  window.delcoVisit = function (href) {
-    visit(href, { history: 'push' });
+  window.delcoVisit = function (href, opts) {
+    opts = opts || {};
+    if (!opts.history) opts.history = opts.force || opts.reload ? 'replace' : 'push';
+    visit(href, opts);
   };
 })();

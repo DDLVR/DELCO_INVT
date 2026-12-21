@@ -137,7 +137,7 @@
 
 <body class="bg-body-tertiary delco-app overflow-x-hidden">
 <script>try{if(localStorage.getItem('delco-sidebar-collapsed')==='1'){document.body.classList.add('delco-sidebar-collapsed');}}catch(e){}</script>
-<script src="{% static 'js/delco_nav_guard.js' %}?v=shell7"></script>
+<script src="{% static 'js/delco_nav_guard.js' %}?v=shell8"></script>
 
   <!-- Navbar -->
   {% include "partials/navbar.html" %}
@@ -169,9 +169,9 @@
       </div>
       <main class="flex-fill" id="delcoMainContent">
         {% if moreapp_aviso.por_revisar and request.resolver_match and request.resolver_match.url_name != 'validacion_moreapp' and request.resolver_match.url_name != 'dashboard' %}
-        <div class="alert alert-primary border shadow-sm mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2" role="status">
+        <div class="alert alert-primary border shadow-sm mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2" role="status" id="js-moreapp-aviso-banner" data-moreapp-live-banner="1">
           <div>
-            <strong>Faltan {{ moreapp_aviso.por_revisar }} informe{{ moreapp_aviso.por_revisar|pluralize }} por validar.</strong>
+            <strong>Faltan <span data-moreapp-live="por_validar">{{ moreapp_aviso.por_revisar }}</span> informe<span data-moreapp-live-plural="por_validar">{{ moreapp_aviso.por_revisar|pluralize }}</span> por validar.</strong>
             <span class="small">Revisa la cola de validación para confirmar los que ya llegaron.</span>
           </div>
           <a href="{% url 'validacion_moreapp' %}" class="btn btn-sm btn-primary">Validar informes</a>
@@ -212,6 +212,41 @@
   <script src="{% static 'js/delco_filtros.js' %}?v=filtros5"></script>
   <script src="{% static 'js/delco_rut.js' %}"></script>
   <script src="{% static 'js/delco_charts.js' %}"></script>
+  {% if request.user.is_authenticated %}
+  {% if request.user.rol == 'ADMIN' or request.user.rol == 'ADMINISTRATIVO' %}
+  <script src="{% static 'js/delco_moreapp_live.js' %}?v=live4"></script>
+  <script>
+  (function () {
+    if (!window.DelcoMoreAppLive || document.getElementById('js-validacion-live')) return;
+    var url = '{% url "api_moreapp_updates" %}';
+    window.DelcoMoreAppLive.start({
+      url: url,
+      since: new Date().toISOString(),
+      intervalFocusedMs: 5000,
+      intervalVisibleMs: 15000,
+      onData: function (data) {
+        var c = data && data.contadores;
+        if (!c) return;
+        document.querySelectorAll('[data-moreapp-live="por_validar"]').forEach(function (n) {
+          n.textContent = String(c.por_validar || 0);
+        });
+        document.querySelectorAll('[data-moreapp-live="CON_ADVERTENCIA"]').forEach(function (n) {
+          n.textContent = String(c.CON_ADVERTENCIA || 0);
+        });
+        document.querySelectorAll('[data-moreapp-live="envejecidos"]').forEach(function (n) {
+          n.textContent = String(c.envejecidos || 0);
+        });
+        document.querySelectorAll('[data-moreapp-live-plural="por_validar"]').forEach(function (n) {
+          n.textContent = (Number(c.por_validar) || 0) === 1 ? '' : 's';
+        });
+        var banner = document.getElementById('js-moreapp-aviso-banner');
+        if (banner) banner.style.display = (Number(c.por_validar) || 0) > 0 ? '' : 'none';
+      }
+    });
+  })();
+  </script>
+  {% endif %}
+  {% endif %}
 
   <!-- ════════════════════════════════════════════
        SISTEMA GLOBAL DE TOASTS

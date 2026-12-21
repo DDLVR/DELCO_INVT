@@ -380,6 +380,14 @@ def enriquecer_datos_media(
     out['fotos'] = fotos
     out['fotos_disponibles'] = sum(1 for f in fotos if f.get('disponible'))
     out['fotos_total'] = len(fotos)
+    # #region agent log
+    try:
+        import json as _json, time as _time
+        with open(r'c:\Users\DelcoChile TI\Desktop\APPS PROG\DELCO_INVT\.cursor\debug-7618a8.log', 'a', encoding='utf-8') as _f:
+            _f.write(_json.dumps({'sessionId': '7618a8', 'hypothesisId': 'H2', 'location': 'moreapp_media.enriquecer_datos_media', 'message': 'media enrich', 'data': {'submission_id': str(submission_id or '')[:24], 'materializar': bool(materializar_media), 'fotos_total': out['fotos_total'], 'fotos_disponibles': out['fotos_disponibles'], 'errores': sum(1 for f in fotos if f.get('error_descarga'))}, 'timestamp': int(_time.time() * 1000), 'runId': 'verify-recepcion'}) + '\n')
+    except Exception:
+        pass
+    # #endregion
     return out
 
 

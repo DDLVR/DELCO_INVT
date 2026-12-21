@@ -33,11 +33,19 @@ class Usuario(AbstractBaseUser, PermissionsMixin):
     ROL_CHOICES = [
         ('ADMIN', 'Administrador'),
         ('GERENCIA', 'Gerencia'),
-        ('ADMINISTRATIVO', 'Administrativo'),
+        ('ADMINISTRATIVO', 'Analista'),  # PDF §11 Analista
+        ('SUPERVISOR', 'Supervisor'),  # PDF §11
         ('TECNICO', 'Técnico'),
         ('AUDITOR', 'Auditor'),
+        ('SOLO_LECTURA', 'Solo lectura'),  # PDF §11
         ('PREVENCIONISTA', 'Prevencionista'),
     ]
+
+    # Grupos de acceso (PDF §11)
+    ROLES_GESTION = ('ADMIN', 'ADMINISTRATIVO', 'SUPERVISOR')
+    ROLES_ANALISTA = ('ADMIN', 'ADMINISTRATIVO')
+    ROLES_LECTURA = ('GERENCIA', 'AUDITOR', 'SOLO_LECTURA', 'SUPERVISOR')
+    ROLES_REPORTES = ('ADMIN', 'ADMINISTRATIVO', 'SUPERVISOR', 'GERENCIA', 'AUDITOR', 'SOLO_LECTURA')
 
     rut = models.CharField(
         max_length=12,

@@ -220,6 +220,81 @@
 
     <!-- 2. Indicadores clave -->
     <div class="delco-dash-section-title"><i class="bi bi-bar-chart text-primary"></i> Indicadores clave</div>
+    {% if kpis_operacionales %}
+    <div class="row g-3 mb-3">
+        <div class="col-6 col-md-4 col-xl-2">
+            <div class="card delco-panel-card h-100"><div class="card-body py-2">
+                <div class="small text-muted">Clientes operativos</div>
+                <div class="fs-5 fw-bold text-success">{{ kpis_operacionales.clientes_operativos|default:0 }}</div>
+                <div class="small text-muted">de {{ kpis_operacionales.total_clientes|default:0 }}</div>
+            </div></div>
+        </div>
+        <div class="col-6 col-md-4 col-xl-2">
+            <div class="card delco-panel-card h-100"><div class="card-body py-2">
+                <div class="small text-muted">Sin comunicación</div>
+                <div class="fs-5 fw-bold text-warning">{{ kpis_operacionales.clientes_sin_comunicacion|default:0 }}</div>
+            </div></div>
+        </div>
+        <div class="col-6 col-md-4 col-xl-2">
+            <div class="card delco-panel-card h-100"><div class="card-body py-2">
+                <div class="small text-muted">OT abiertas</div>
+                <div class="fs-5 fw-bold text-primary">{{ kpis_operacionales.ot_abiertas|default:0 }}</div>
+            </div></div>
+        </div>
+        <div class="col-6 col-md-4 col-xl-2">
+            <div class="card delco-panel-card h-100"><div class="card-body py-2">
+                <div class="small text-muted">OT ejecutadas</div>
+                <div class="fs-5 fw-bold text-success">{{ kpis_operacionales.ot_ejecutadas|default:0 }}</div>
+            </div></div>
+        </div>
+        <div class="col-6 col-md-4 col-xl-2">
+            <div class="card delco-panel-card h-100"><div class="card-body py-2">
+                <div class="small text-muted">Trabajos hoy</div>
+                <div class="fs-5 fw-bold">{{ kpis_operacionales.trabajos_hoy|default:0 }}</div>
+            </div></div>
+        </div>
+        <div class="col-6 col-md-4 col-xl-2">
+            <div class="card delco-panel-card h-100"><div class="card-body py-2">
+                <div class="small text-muted">Cerradas sin ejecutar</div>
+                <div class="fs-5 fw-bold text-secondary">{{ kpis_operacionales.ot_cerradas_sin_ejecutar|default:0 }}</div>
+            </div></div>
+        </div>
+    </div>
+    {% if kpis_operacionales.pendientes_por_tecnico or kpis_operacionales.pendientes_por_comuna %}
+    <div class="row g-3 mb-3">
+        {% if kpis_operacionales.pendientes_por_tecnico %}
+        <div class="col-md-6">
+            <div class="card delco-panel-card h-100">
+                <div class="card-header py-2 small">Pendientes por técnico</div>
+                <ul class="list-group list-group-flush small">
+                    {% for row in kpis_operacionales.pendientes_por_tecnico %}
+                    <li class="list-group-item d-flex justify-content-between py-1">
+                        <span>{{ row.tecnico_responsable__nombre_interno|default:"—" }}</span>
+                        <strong>{{ row.total }}</strong>
+                    </li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </div>
+        {% endif %}
+        {% if kpis_operacionales.pendientes_por_comuna %}
+        <div class="col-md-6">
+            <div class="card delco-panel-card h-100">
+                <div class="card-header py-2 small">Pendientes por comuna</div>
+                <ul class="list-group list-group-flush small">
+                    {% for row in kpis_operacionales.pendientes_por_comuna %}
+                    <li class="list-group-item d-flex justify-content-between py-1">
+                        <span>{{ row.cliente__comuna|default:"—" }}</span>
+                        <strong>{{ row.total }}</strong>
+                    </li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+    {% endif %}
+    {% endif %}
     <div class="row g-3 mb-4">
         {% if ordenes_habilitadas %}
         <div class="col-6 col-lg-3">
@@ -358,19 +433,19 @@
                     <div class="d-flex flex-column gap-2">
                         {% if moreapp_envejecidos %}
                         <div class="d-flex justify-content-between align-items-center border rounded p-2 delco-timeline-item">
-                            <div><span class="fw-bold text-danger">{{ moreapp_envejecidos }}</span> <span class="small text-muted">sin revisar &gt; 7 días</span></div>
+                            <div><span class="fw-bold text-danger" data-moreapp-live="envejecidos">{{ moreapp_envejecidos }}</span> <span class="small text-muted">sin revisar &gt; 7 días</span></div>
                             <a href="/operacional/validacion-moreapp/?cola=envejecidos" class="btn btn-sm btn-outline-danger">Validar</a>
                         </div>
                         {% endif %}
                         {% if moreapp_con_advertencia %}
                         <div class="d-flex justify-content-between align-items-center border rounded p-2 delco-timeline-item">
-                            <div><span class="fw-bold text-warning">{{ moreapp_con_advertencia }}</span> <span class="small text-muted">con advertencias</span></div>
+                            <div><span class="fw-bold text-warning" data-moreapp-live="CON_ADVERTENCIA">{{ moreapp_con_advertencia }}</span> <span class="small text-muted">con advertencias</span></div>
                             <a href="/operacional/validacion-moreapp/?cola=advertencia" class="btn btn-sm btn-outline-warning">Validar</a>
                         </div>
                         {% endif %}
                         {% if moreapp_pendientes %}
                         <div class="d-flex justify-content-between align-items-center border rounded p-2 delco-timeline-item">
-                            <div><span class="fw-bold text-primary">{{ moreapp_pendientes }}</span> <span class="small text-muted">informes por validar</span></div>
+                            <div><span class="fw-bold text-primary" data-moreapp-live="por_validar">{{ moreapp_pendientes }}</span> <span class="small text-muted">informes por validar</span></div>
                             <a href="/operacional/validacion-moreapp/" class="btn btn-sm btn-outline-primary">Validar</a>
                         </div>
                         {% endif %}

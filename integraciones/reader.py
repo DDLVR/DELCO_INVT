@@ -2174,6 +2174,21 @@ def _extraer_mantenimiento(data: dict, info: dict, meta: dict) -> Dict[str, Any]
         'marca_medidor_dejado': _as_text(campos.get('marcaDeMedidorDejado')),
         'sim_accion': _as_text(campos.get('accionRealizadaSobreSimCard')),
         'sim_retirada': _as_text(campos.get('ingreseElNumeroDeLaSimCardRetirada')),
+        # Firma / respaldo de terreno (PDF §6) — claves habituales MoreApp
+        'firma': _as_text(
+            campos.get('firma')
+            or campos.get('firmaCliente')
+            or campos.get('firmaDelCliente')
+            or campos.get('signature')
+            or campos.get('nombreDeQuienAutoriza')
+        ),
+        'firma_presente': bool(
+            campos.get('firma')
+            or campos.get('firmaCliente')
+            or campos.get('firmaDelCliente')
+            or campos.get('signature')
+            or campos.get('nombreDeQuienAutoriza')
+        ),
     }
 
 

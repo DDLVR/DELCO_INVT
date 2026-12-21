@@ -80,14 +80,38 @@ def aplicar_filtros_llegada(qs, *, fecha_desde="", fecha_hasta="", periodo=""):
 
 
 def ordenar_por_llegada(qs, orden: str = "recientes", *, validados: bool = False):
+    """Orden de la cola de validación.
+
+    Pendientes: por fecha de envío en MoreApp (``info.date`` / ``meta.registrationDate``),
+    no por ``fecha_recepcion`` (llegada al sistema). Así la columna «Llegó a MoreApp»
+    coincide con el orden de la lista aunque el sync traiga lotes atrasados.
+    """
+    from django.db.models import F, FloatField
+    from django.db.models.fields.json import KeyTextTransform, KeyTransform
+    from django.db.models.functions import Cast, Coalesce
+
     orden = (orden or "recientes").strip().lower()
     if validados:
         if orden == "antiguos":
             return qs.order_by("fecha_revision", "id")
         return qs.order_by("-fecha_revision", "-id")
+
+    info = KeyTransform("info", "datos_recibidos")
+    meta = KeyTransform("meta", "datos_recibidos")
+    envio_ms = Cast(KeyTextTransform("date", info), FloatField())
+    reg_ms = Cast(KeyTextTransform("registrationDate", meta), FloatField())
+    qs = qs.annotate(_orden_envio_ms=Coalesce(envio_ms, reg_ms))
     if orden == "antiguos":
-        return qs.order_by("fecha_recepcion", "id")
-    return qs.order_by("-fecha_recepcion", "-id")
+        return qs.order_by(
+            F("_orden_envio_ms").asc(nulls_last=True),
+            "fecha_recepcion",
+            "id",
+        )
+    return qs.order_by(
+        F("_orden_envio_ms").desc(nulls_last=True),
+        "-fecha_recepcion",
+        "-id",
+    )
 
 
 def queryset_descarga_informes(estado="validados", fecha_desde="", fecha_hasta=""):

@@ -6,19 +6,26 @@ from .views import (
     usuarios_list_view, usuario_crear_view, usuario_editar_view, usuario_reset_password_view, usuario_eliminar_view,
     clientes_list_view, clientes_exportar_view, clientes_importar_view, cliente_crear_view, cliente_editar_view, cliente_historial_view, cliente_eliminar_view,
     cliente_marcar_sci4_actualizado_view,
+    cliente_marcar_stb_actualizado_view,
+    cliente_derivar_disciplina_view,
     clientes_eliminar_masivo_view, clientes_modificar_masivo_view,
     registro_errores_view, importacion_errores_view, importacion_corregir_fila_view,
     movimientos_list_view, movimientos_detalle_view, movimientos_historial_equipo_view, movimientos_importar_moreapp_webhook,
     reportes_moreapp_list, reportes_moreapp_detalle, reportes_moreapp_sincronizar, reportes_moreapp_eliminar,
     reportes_moreapp_eliminar_masivo,
     pendientes_operativos_view, validacion_moreapp_view, validacion_moreapp_descargar_view,
-    validacion_moreapp_sync_view,
+    validacion_moreapp_sync_view, validacion_moreapp_updates_view,
     moreapp_marcar_revision_view, moreapp_reprocesar_view,
     auditoria_list_view,
     api_buscar_medidores, api_buscar_clientes, api_buscar_tecnicos, api_obtener_medidor,
 )
 from reportes.views import reportes_hub_view, reportes_export_view
-from catalogos.views import catalogo_diagnostico_list_view
+from catalogos.views import (
+    catalogo_diagnostico_list_view,
+    catalogo_diagnostico_crear_view,
+    catalogo_diagnostico_editar_view,
+    catalogo_diagnostico_desactivar_view,
+)
 from integraciones.moreapp_catalogo_views import (
     catalogo_usuarios_fuente_view,
     catalogo_usuarios_view,
@@ -135,6 +142,8 @@ urlpatterns = [
     path('clientes/<int:pk>/historial/', cliente_historial_view, name='cliente_historial'),
     path('clientes/<int:pk>/editar/', cliente_editar_view, name='cliente_editar'),
     path('clientes/<int:pk>/sci4-actualizado/', cliente_marcar_sci4_actualizado_view, name='cliente_marcar_sci4_actualizado'),
+    path('clientes/<int:pk>/stb-actualizado/', cliente_marcar_stb_actualizado_view, name='cliente_marcar_stb_actualizado'),
+    path('clientes/<int:pk>/derivar-disciplina/', cliente_derivar_disciplina_view, name='cliente_derivar_disciplina'),
     path('clientes/<int:pk>/eliminar/', cliente_eliminar_view, name='cliente_eliminar'),
     path('clientes/eliminar-masivo/', clientes_eliminar_masivo_view, name='clientes_eliminar_masivo'),
     path('clientes/modificar-masivo/', clientes_modificar_masivo_view, name='clientes_modificar_masivo'),
@@ -198,6 +207,16 @@ urlpatterns = [
         name='validacion_moreapp_sync',
     ),
     path(
+        'operacional/validacion-moreapp/updates/',
+        validacion_moreapp_updates_view,
+        name='validacion_moreapp_updates',
+    ),
+    path(
+        'api/moreapp/updates/',
+        validacion_moreapp_updates_view,
+        name='api_moreapp_updates',
+    ),
+    path(
         'operacional/validacion-moreapp/descargar/',
         validacion_moreapp_descargar_view,
         name='validacion_moreapp_descargar',
@@ -216,6 +235,9 @@ urlpatterns = [
     path('reportes/exportar/<slug:slug>/', reportes_export_view, name='reportes_export'),
     path('auditoria/', auditoria_list_view, name='auditoria_list'),
     path('catalogos/diagnostico/', catalogo_diagnostico_list_view, name='catalogo_diagnostico_list'),
+    path('catalogos/diagnostico/crear/', catalogo_diagnostico_crear_view, name='catalogo_diagnostico_crear'),
+    path('catalogos/diagnostico/<int:pk>/editar/', catalogo_diagnostico_editar_view, name='catalogo_diagnostico_editar'),
+    path('catalogos/diagnostico/<int:pk>/desactivar/', catalogo_diagnostico_desactivar_view, name='catalogo_diagnostico_desactivar'),
     path('operacional/moreapp/<int:pk>/marcar-revision/', moreapp_marcar_revision_view, name='moreapp_marcar_revision'),
     path('reportes/moreapp/<int:pk>/reprocesar/', moreapp_reprocesar_view, name='moreapp_reprocesar'),
 

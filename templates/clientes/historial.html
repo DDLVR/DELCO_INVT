@@ -256,7 +256,18 @@
             </dd>
             <dt class="col-sm-4">STB</dt>
             <dd class="col-sm-8">
-              <span class="ficha-view">{% badge_estado_externo cliente.estado_stb cliente.get_estado_stb_display sistema="STB" %}</span>
+              <span class="ficha-view">
+                {% badge_estado_externo cliente.estado_stb cliente.get_estado_stb_display sistema="STB" %}
+                {% if cliente.estado_stb != 'ACTUALIZADO' and puede_editar %}
+                  <form method="post" action="{% url 'cliente_marcar_stb_actualizado' cliente.id %}" class="d-inline ms-2">
+                    {% csrf_token %}
+                    <input type="hidden" name="motivo" value="Validación externa en StarBeat (STB) confirmada desde ficha">
+                    <button type="submit" class="btn btn-sm btn-outline-success">
+                      <i class="bi bi-check2-circle"></i> Marcar actualizado en STB
+                    </button>
+                  </form>
+                {% endif %}
+              </span>
               {% if puede_editar %}
               <select class="form-select form-select-sm ficha-edit" name="estado_stb">
                 {% for codigo, nombre in estado_stb_choices %}
@@ -342,6 +353,40 @@
               <span class="ficha-view">{{ cliente.justificacion_restriccion|default:"—" }}</span>
               {% if puede_editar %}
               <textarea class="form-control form-control-sm ficha-edit" name="justificacion_restriccion" rows="2" placeholder="Obligatoria si hay restricción">{{ cliente.justificacion_restriccion|default:'' }}</textarea>
+              {% endif %}
+            </dd>
+            <dt class="col-sm-4">Disciplina de Mercado</dt>
+            <dd class="col-sm-8">
+              <span class="ficha-view">
+                {% if cliente.derivado_disciplina_mercado %}
+                  <span class="badge text-bg-danger">Derivado</span>
+                  {% if cliente.derivado_disciplina_fecha %}
+                    <span class="small text-muted ms-1">{{ cliente.derivado_disciplina_fecha|date:"d/m/Y H:i" }}</span>
+                  {% endif %}
+                  {% if cliente.derivado_disciplina_motivo %}
+                    <div class="small mt-1">{{ cliente.derivado_disciplina_motivo }}</div>
+                  {% endif %}
+                {% else %}
+                  —
+                {% endif %}
+              </span>
+              {% if puede_editar %}
+              <div class="mt-1">
+                {% if not cliente.derivado_disciplina_mercado %}
+                <form method="post" action="{% url 'cliente_derivar_disciplina' cliente.id %}" class="d-flex flex-wrap gap-2 align-items-start">
+                  {% csrf_token %}
+                  <input type="hidden" name="activar" value="1">
+                  <input type="text" name="motivo" class="form-control form-control-sm" style="max-width:280px" placeholder="Motivo de derivación" required>
+                  <button type="submit" class="btn btn-sm btn-outline-danger">Derivar</button>
+                </form>
+                {% else %}
+                <form method="post" action="{% url 'cliente_derivar_disciplina' cliente.id %}" class="d-inline">
+                  {% csrf_token %}
+                  <input type="hidden" name="activar" value="0">
+                  <button type="submit" class="btn btn-sm btn-outline-secondary">Retirar derivación</button>
+                </form>
+                {% endif %}
+              </div>
               {% endif %}
             </dd>
             <dt class="col-sm-4">Último acceso</dt>

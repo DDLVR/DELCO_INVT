@@ -109,7 +109,7 @@ def sincronizar_informes_api(*, force: bool = False, pasadas: int = 1) -> Dict[s
         try:
             import json as _json, time as _time
             with open(r'c:\Users\DelcoChile TI\Desktop\APPS PROG\DELCO_INVT\.cursor\debug-7618a8.log', 'a', encoding='utf-8') as _f:
-                _f.write(_json.dumps({'sessionId': '7618a8', 'hypothesisId': 'H1', 'location': 'moreapp_canales.sincronizar_informes_api', 'message': 'api sync always registers terminal state', 'data': {'nuevos': nuevos, 'errores': errores, 'force': bool(force), 'runId': 'post-fix'}, 'timestamp': int(_time.time() * 1000), 'runId': 'post-fix'}) + '\n')
+                _f.write(_json.dumps({'sessionId': '7618a8', 'hypothesisId': 'H3', 'location': 'moreapp_canales.sincronizar_informes_api', 'message': 'api sync terminal', 'data': {'nuevos': nuevos, 'errores': errores, 'omitidos': int(stats.get('omitidos') or 0), 'force': bool(force), 'formularios': int(stats.get('formularios') or 0)}, 'timestamp': int(_time.time() * 1000), 'runId': 'verify-recepcion'}) + '\n')
         except Exception:
             pass
         # #endregion

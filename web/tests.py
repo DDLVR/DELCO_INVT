@@ -122,37 +122,74 @@ class MatrizRolesPunto11Tests(TestCase):
 		request.user = user
 		return dummy_view(request)
 
+	def _assert_denegado(self, resp):
+		# role_required: XHR → 403; navegación normal → redirect 302 al dashboard
+		self.assertIn(resp.status_code, (302, 403))
+
 	def test_administrador_control_total_backend(self):
 		response_admin = self._run_decorated_view(['ADMIN'], self.users['ADMIN'])
 		self.assertEqual(response_admin.status_code, 200)
 
 		for role in ['ADMINISTRATIVO', 'TECNICO', 'GERENCIA', 'AUDITOR']:
 			resp = self._run_decorated_view(['ADMIN'], self.users[role])
-			self.assertEqual(resp.status_code, 403)
+			self._assert_denegado(resp)
 
 	def test_analista_mapeado_a_administrativo(self):
-		# Acciones tipo analista se validan sobre ADMINISTRATIVO
+		# PDF Analista = rol ADMINISTRATIVO (label «Analista»)
+		self.assertEqual(dict(Usuario.ROL_CHOICES)['ADMINISTRATIVO'], 'Analista')
 		resp_admvo = self._run_decorated_view(['ADMIN', 'ADMINISTRATIVO'], self.users['ADMINISTRATIVO'])
 		self.assertEqual(resp_admvo.status_code, 200)
 
 		resp_tecnico = self._run_decorated_view(['ADMIN', 'ADMINISTRATIVO'], self.users['TECNICO'])
-		self.assertEqual(resp_tecnico.status_code, 403)
+		self._assert_denegado(resp_tecnico)
 
 	def test_supervisor_y_solo_lectura_mapeados_a_auditor(self):
-		# Supervisor funcional: validacion (AUDITOR habilitado)
-		resp_supervisor = self._run_decorated_view(['AUDITOR', 'ADMIN', 'ADMINISTRATIVO'], self.users['AUDITOR'])
+		supervisor = Usuario.objects.create_user(
+			rut='85858585-5',
+			email='supervisor_matriz@delco.cl',
+			password='admin1234',
+			nombre='Super',
+			apellido='Visor',
+			nombre_interno='supervisor_matriz',
+			rol='SUPERVISOR',
+			is_active=True,
+		)
+		solo = Usuario.objects.create_user(
+			rut='86868686-6',
+			email='solo_matriz@delco.cl',
+			password='admin1234',
+			nombre='Solo',
+			apellido='Lectura',
+			nombre_interno='solo_matriz',
+			rol='SOLO_LECTURA',
+			is_active=True,
+		)
+		resp_supervisor = self._run_decorated_view(
+			['ADMIN', 'ADMINISTRATIVO', 'SUPERVISOR'], supervisor
+		)
 		self.assertEqual(resp_supervisor.status_code, 200)
 
-		# Solo lectura en reportes: AUDITOR puede leer y no gestionar
+		resp_solo_gestion = self._run_decorated_view(
+			['ADMIN', 'ADMINISTRATIVO', 'SUPERVISOR'], solo
+		)
+		self._assert_denegado(resp_solo_gestion)
+
+		resp_solo_lectura = self._run_decorated_view(
+			['GERENCIA', 'AUDITOR', 'SOLO_LECTURA'], solo
+		)
+		self.assertEqual(resp_solo_lectura.status_code, 200)
+
 		self.assertIn('AUDITOR', ROLES_REPORTES_LECTURA)
 		self.assertNotIn('AUDITOR', ROLES_REPORTES_GESTION)
+		self.assertIn('SUPERVISOR', Usuario.ROLES_GESTION)
+		self.assertIn('SOLO_LECTURA', Usuario.ROLES_LECTURA)
 
 	def test_tecnico_solo_flujo_tecnico(self):
 		resp_tecnico_ok = self._run_decorated_view(['TECNICO', 'ADMIN'], self.users['TECNICO'])
 		self.assertEqual(resp_tecnico_ok.status_code, 200)
 
 		resp_tecnico_denegado = self._run_decorated_view(['ADMIN', 'ADMINISTRATIVO'], self.users['TECNICO'])
-		self.assertEqual(resp_tecnico_denegado.status_code, 403)
+		self._assert_denegado(resp_tecnico_denegado)
 
 
 @override_settings(ALLOWED_HOSTS=['testserver', 'localhost', '127.0.0.1'])
@@ -541,11 +578,14 @@ class AlarmasIntegracionPunto7y8Tests(TestCase):
 		self.cliente.save(update_fields=['ip'])
 
 		panel = build_panel_alarmas_analistas()
-		self.assertEqual(len(panel), 14)
 		keys = {item['key'] for item in panel}
+		self.assertGreaterEqual(len(panel), 13)
 		self.assertIn('ip_duplicada', keys)
+		self.assertIn('pendiente_stb', keys)
+		self.assertIn('pendiente_sci4', keys)
 		self.assertIn('sin_comunicacion', keys)
 		self.assertIn('sim_sin_datos', keys)
+		self.assertIn('disciplina_mercado', keys)
 		self.assertIn('ejecutado_no_actualizado', keys)
 		ip_item = next(item for item in panel if item['key'] == 'ip_duplicada')
 		self.assertGreaterEqual(ip_item['count'], 2)

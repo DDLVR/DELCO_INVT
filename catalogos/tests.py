@@ -42,3 +42,22 @@ class CatalogoDiagnosticoTests(TestCase):
         self.assertIn('Medidor en terreno distinto al sistema', body)
         self.assertIn('Tareas MoreApp', body)
         self.assertNotIn('StarBeat', body)
+
+    def test_crud_crear_y_desactivar(self):
+        resp = self.client.post(
+            reverse('catalogo_diagnostico_crear'),
+            {
+                'categoria': 'SISTEMA',
+                'origen': 'Prueba CRUD gap PDF',
+                'solucion': 'Actualizar en plataforma',
+                'orden': '99',
+                'activo': '1',
+            },
+        )
+        self.assertEqual(resp.status_code, 302)
+        item = CatalogoDiagnostico.objects.get(origen='Prueba CRUD gap PDF')
+        self.assertTrue(item.activo)
+        resp2 = self.client.post(reverse('catalogo_diagnostico_desactivar', args=[item.pk]))
+        self.assertEqual(resp2.status_code, 302)
+        item.refresh_from_db()
+        self.assertFalse(item.activo)

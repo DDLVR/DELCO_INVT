@@ -135,7 +135,12 @@ class LogicBugsSyncControlTests(TestCase):
 			run_id='post-fix',
 		)
 
-	@override_settings(MOREAPP_RECEPTOR_ENABLED=False, INTERNAL_API_TOKEN='', MOREAPP_API_ENABLED=False)
+	@override_settings(
+		MOREAPP_RECEPTOR_ENABLED=False,
+		INTERNAL_API_TOKEN='',
+		MOREAPP_API_ENABLED=False,
+		MOREAPP_SYNC_STALE_SECONDS=90,
+	)
 	def test_H6_poll_recupera_corriendo_stale_y_drena(self):
 		from datetime import timedelta
 

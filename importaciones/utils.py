@@ -1,13 +1,59 @@
 """
-Utilidades para importación desde Excel
+Utilidades para importación desde Excel (y CSV convertido a workbook).
 """
 
+import csv
+import io
 import json
 import logging
 import re
 import unicodedata
 
 import openpyxl
+
+
+def workbook_desde_csv(archivo):
+    """
+    Convierte un archivo CSV (o file-like) a un Workbook openpyxl en memoria.
+    La primera fila se usa como encabezados.
+    """
+    raw = archivo.read() if hasattr(archivo, 'read') else archivo
+    if isinstance(raw, bytes):
+        for enc in ('utf-8-sig', 'utf-8', 'latin-1', 'cp1252'):
+            try:
+                texto = raw.decode(enc)
+                break
+            except UnicodeDecodeError:
+                texto = None
+        if texto is None:
+            texto = raw.decode('utf-8', errors='replace')
+    else:
+        texto = str(raw)
+
+    sample = texto[:4096]
+    try:
+        dialect = csv.Sniffer().sniff(sample, delimiters=',;\t')
+    except csv.Error:
+        dialect = csv.excel
+
+    reader = csv.reader(io.StringIO(texto), dialect)
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    for row in reader:
+        ws.append([(cell if cell != '' else None) for cell in row])
+    bio = io.BytesIO()
+    wb.save(bio)
+    bio.seek(0)
+    bio.name = getattr(archivo, 'name', 'import.csv').rsplit('.', 1)[0] + '.xlsx'
+    return bio
+
+
+def normalizar_archivo_importacion(archivo):
+    """Si el upload es .csv, lo convierte a .xlsx en memoria; si no, lo deja igual."""
+    nombre = (getattr(archivo, 'name', '') or '').lower()
+    if nombre.endswith('.csv'):
+        return workbook_desde_csv(archivo)
+    return archivo
 from importaciones.models import ImportacionExcel, ImportacionExcelError
 from inventario.models import Medidor, SimCard, Modem, EstadoInventario, Ubicacion, MovimientoInventario, MovimientoItem
 from clientes.models import Cliente

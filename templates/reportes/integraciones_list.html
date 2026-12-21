@@ -81,8 +81,12 @@
           {% endif %}
           {% if moreapp_ops.ultimo_registro %}
           <div class="small text-muted mt-1">
-            Informe más reciente en el sistema:
-            {{ moreapp_ops.ultimo_registro.fecha_texto }}
+            Último registro enviado:
+            {% if moreapp_ops.ultimo_registro.fecha_envio_texto %}
+            <strong>{{ moreapp_ops.ultimo_registro.fecha_envio_texto }}</strong>
+            {% elif moreapp_ops.ultimo_registro.fecha_texto %}
+            <strong>{{ moreapp_ops.ultimo_registro.fecha_texto }}</strong>
+            {% endif %}
             {% if moreapp_ops.ultimo_registro.formulario %}
             ({{ moreapp_ops.ultimo_registro.formulario }})
             {% endif %}

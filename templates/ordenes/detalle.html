@@ -1104,25 +1104,41 @@
                             {% if puede_editar %}
                             <option value="ASIGNADA">Asignada</option>
                             {% endif %}
-                            <option value="EN_EJECUCION">En ejecución</option>
+                            <option value="EN_EJECUCION">En terreno</option>
+                            <option value="PENDIENTE_ACCESO">Pendiente por acceso</option>
+                            <option value="PENDIENTE_CLIENTE">Pendiente por cliente</option>
+                            <option value="PENDIENTE_MATERIAL">Pendiente por material</option>
                             {% if puede_editar %}
+                            <option value="PENDIENTE_SISTEMA">Pendiente por sistema</option>
                             <option value="PENDIENTE_VALIDACION">Pendiente validación</option>
                             <option value="REALIZADA_PENDIENTE_COMPROBACION">Realizada - Pendiente comprobación</option>
+                            <option value="EJECUTADA_OBSERVACIONES">Ejecutada con observaciones</option>
+                            <option value="DERIVADA">Derivada a otra área</option>
+                            <option value="CERRADA_SIN_EJECUTAR">Cerrada sin ejecutar</option>
                             {% endif %}
-                            {% if es_tecnico_responsable and not puede_editar %}
-                            <option value="REALIZADA">Realizada</option>
+                            {% if es_tecnico_responsable or puede_editar %}
+                            <option value="REALIZADA">Ejecutada</option>
                             {% endif %}
                             {% if puede_editar %}
                             <option value="FINALIZADA">Finalizada</option>
-                            <option value="CANCELADA">Cancelada</option>
+                            <option value="CANCELADA">Anulada</option>
                             {% endif %}
+                        </select>
+                        <label class="form-label">Diagnóstico (catálogo)</label>
+                        <select name="diagnostico_id" class="form-select mb-2">
+                            <option value="">— Seleccionar —</option>
+                            {% for d in diagnosticos_catalogo %}
+                            <option value="{{ d.id }}" {% if orden.diagnostico_id == d.id %}selected{% endif %}>
+                              {{ d.get_categoria_display }}: {{ d.origen }}
+                            </option>
+                            {% endfor %}
                         </select>
                         <button type="submit" class="btn btn-warning w-100">
                             <i class="bi bi-arrow-repeat"></i> Cambiar Estado
                         </button>
                     </form>
                     {% if puede_editar %}
-                    <p class="small text-muted mt-2 mb-0">La validación la realizan administrador o administrativo. Tras validar, cierre con Finalizada.</p>
+                    <p class="small text-muted mt-2 mb-0">Al dejar pendiente o cerrar, el diagnóstico del catálogo es obligatorio. Tras validar, cierre con Finalizada.</p>
                     {% endif %}
                 </div>
             </div>
