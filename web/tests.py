@@ -1694,3 +1694,47 @@ class ValidacionMoreAppColaTests(TestCase):
 			{'estado_revision': 'REVISADO', 'next': 'https://example.com/robo'},
 		)
 		self.assertRedirects(resp, reverse('reportes_moreapp_detalle', args=[registro.pk]))
+
+
+class OrdenValidacionFechaHoraTests(TestCase):
+	def _registro(self, sid, info_date=None, registro_date=None, llegada=None):
+		from ordenes_trabajo.models import IntegracionMoreApp
+
+		datos = {'info': {}, 'meta': {}}
+		if info_date is not None:
+			datos['info']['date'] = info_date
+		if registro_date is not None:
+			datos['meta']['registrationDate'] = registro_date
+		reg = IntegracionMoreApp.objects.create(
+			moreapp_submission_id=sid,
+			estado_sincronizacion='PROCESADO',
+			estado_revision='PENDIENTE',
+			datos_recibidos=datos,
+			datos_procesados={},
+		)
+		if llegada is not None:
+			IntegracionMoreApp.objects.filter(pk=reg.pk).update(fecha_recepcion=llegada)
+		return reg
+
+	def test_mezcla_epoch_iso_y_sin_fecha_ordena_por_fecha_y_hora(self):
+		from datetime import datetime, timezone as dt_tz
+
+		from ordenes_trabajo.models import IntegracionMoreApp
+		from web.validacion_informes import ordenar_por_llegada
+
+		def ms(*args):
+			return int(datetime(*args, tzinfo=dt_tz.utc).timestamp() * 1000)
+
+		api_17_1500 = self._registro('o-api-17', info_date=ms(2026, 12, 17, 18, 0))
+		iso_21_0910 = self._registro('o-iso-21', info_date='2026-12-21T12:10:00.000Z')
+		iso_21_0905 = self._registro('o-iso-21b', info_date='2026-12-21T12:05:00Z')
+		str_20 = self._registro('o-reg-20', registro_date=str(ms(2026, 12, 20, 13, 0)))
+		sin_fecha = self._registro(
+			'o-sin', llegada=datetime(2026, 12, 19, 15, 0, tzinfo=dt_tz.utc)
+		)
+		api_17_1455 = self._registro('o-api-17b', info_date=ms(2026, 12, 17, 17, 55))
+
+		esperado = [iso_21_0910, iso_21_0905, str_20, sin_fecha, api_17_1500, api_17_1455]
+		qs = IntegracionMoreApp.objects.filter(moreapp_submission_id__startswith='o-')
+		self.assertEqual(list(ordenar_por_llegada(qs)), esperado)
+		self.assertEqual(list(ordenar_por_llegada(qs, 'antiguos')), list(reversed(esperado)))

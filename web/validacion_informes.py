@@ -79,16 +79,63 @@ def aplicar_filtros_llegada(qs, *, fecha_desde="", fecha_hasta="", periodo=""):
     return qs
 
 
+def _epoch_ms_expr(expr, *, es_columna_fecha: bool = False):
+    """Epoch en ms desde epoch numérico (API) o ISO ``YYYY-MM-DDTHH:MM:SS`` (webhook/FTPS).
+
+    MySQL convierte ``'2026-12-21T15:00Z' + 0`` en 2026: sin esto, los informes con
+    fecha ISO quedaban al fondo de la lista.
+    """
+    from django.db.models import FloatField, Func
+    from django.db.models.functions import Cast
+
+    class _EpochMs(Func):
+        output_field = FloatField()
+
+        def _con_plantilla(self, compiler, plantilla):
+            sql, params = compiler.compile(self.source_expressions[0])
+            veces = plantilla.count("{t}")
+            return plantilla.replace("{t}", f"({sql})"), list(params) * veces
+
+        def as_mysql(self, compiler, connection, **extra):
+            if es_columna_fecha:
+                return self._con_plantilla(
+                    compiler, "(TIMESTAMPDIFF(SECOND, '1970-01-01 00:00:00', {t}) * 1000.0)"
+                )
+            return self._con_plantilla(
+                compiler,
+                "(CASE WHEN {t} REGEXP '^[0-9]+([.][0-9]+)?$' THEN ({t} + 0.0) "
+                "WHEN SUBSTRING({t}, 11, 1) = 'T' THEN "
+                "(TIMESTAMPDIFF(SECOND, '1970-01-01 00:00:00', REPLACE(LEFT({t}, 19), 'T', ' ')) * 1000.0) "
+                "ELSE NULL END)",
+            )
+
+        def as_sqlite(self, compiler, connection, **extra):
+            if es_columna_fecha:
+                return self._con_plantilla(compiler, "((julianday({t}) - 2440587.5) * 86400000.0)")
+            return self._con_plantilla(
+                compiler,
+                "(CASE WHEN {t} <> '' AND {t} NOT GLOB '*[^0-9.]*' THEN CAST({t} AS REAL) "
+                "WHEN substr({t}, 11, 1) = 'T' THEN "
+                "((julianday(substr({t}, 1, 19)) - 2440587.5) * 86400000.0) "
+                "ELSE NULL END)",
+            )
+
+        def as_sql(self, compiler, connection, **extra):
+            return compiler.compile(Cast(self.source_expressions[0], FloatField()))
+
+    return _EpochMs(expr)
+
+
 def ordenar_por_llegada(qs, orden: str = "recientes", *, validados: bool = False):
     """Orden de la cola de validación.
 
-    Pendientes: por fecha de envío en MoreApp (``info.date`` / ``meta.registrationDate``),
-    no por ``fecha_recepcion`` (llegada al sistema). Así la columna «Llegó a MoreApp»
-    coincide con el orden de la lista aunque el sync traiga lotes atrasados.
+    Pendientes: por fecha y hora de envío en MoreApp (``info.date`` /
+    ``meta.registrationDate``); sin fecha de envío, por ``fecha_recepcion``. Así la
+    columna «Llegó a MoreApp» coincide con el orden aunque el sync traiga lotes atrasados.
     """
-    from django.db.models import F, FloatField
+    from django.db.models import F
     from django.db.models.fields.json import KeyTextTransform, KeyTransform
-    from django.db.models.functions import Cast, Coalesce
+    from django.db.models.functions import Coalesce
 
     orden = (orden or "recientes").strip().lower()
     if validados:
@@ -98,9 +145,10 @@ def ordenar_por_llegada(qs, orden: str = "recientes", *, validados: bool = False
 
     info = KeyTransform("info", "datos_recibidos")
     meta = KeyTransform("meta", "datos_recibidos")
-    envio_ms = Cast(KeyTextTransform("date", info), FloatField())
-    reg_ms = Cast(KeyTextTransform("registrationDate", meta), FloatField())
-    qs = qs.annotate(_orden_envio_ms=Coalesce(envio_ms, reg_ms))
+    envio_ms = _epoch_ms_expr(KeyTextTransform("date", info))
+    reg_ms = _epoch_ms_expr(KeyTextTransform("registrationDate", meta))
+    llegada_ms = _epoch_ms_expr(F("fecha_recepcion"), es_columna_fecha=True)
+    qs = qs.annotate(_orden_envio_ms=Coalesce(envio_ms, reg_ms, llegada_ms))
     if orden == "antiguos":
         return qs.order_by(
             F("_orden_envio_ms").asc(nulls_last=True),
