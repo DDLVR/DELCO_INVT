@@ -122,6 +122,8 @@
     </div>
   </div>
 
+  {% include 'partials/_busqueda_rapida.html' with param='q' valor=q placeholder='Buscar carga, proyecto o responsable…' %}
+
   <form id="formEliminarMasivoCargas" method="post" action="{% url 'cargas_eliminar_masivo' %}">
     {% csrf_token %}
     <div class="d-flex flex-wrap align-items-center gap-2 mb-2">

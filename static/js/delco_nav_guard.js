@@ -7,7 +7,7 @@
   'use strict';
 
   // Reinstalar si la versión del shell es antigua (misma pestaña con JS cacheado).
-  var NAV_GUARD_VERSION = 8;
+  var NAV_GUARD_VERSION = 10;
   if (window.__delcoNavGuardInstalled && window.__delcoNavGuardVersion >= NAV_GUARD_VERSION) return;
   window.__delcoNavGuardInstalled = true;
   window.__delcoNavGuardVersion = NAV_GUARD_VERSION;
@@ -259,7 +259,7 @@
     });
   }
 
-  function applyPage(html, finalUrl, historyMode) {
+  function applyPage(html, finalUrl, historyMode, quiet) {
     var parser = new DOMParser();
     var doc = parser.parseFromString(html, 'text/html');
     var newMain = doc.getElementById('delcoMainContent');
@@ -270,8 +270,10 @@
     }
 
     clearPageEffects();
+    // La búsqueda instantánea cambia solo la lista: lo que se estaba mirando no se mueve.
+    var scrollPrevio = quiet ? main.scrollTop : 0;
     main.innerHTML = newMain.innerHTML;
-    main.scrollTop = 0;
+    main.scrollTop = scrollPrevio;
 
     var host = scriptsHost();
     var newScripts = doc.getElementById('delcoPageScripts');
@@ -281,9 +283,11 @@
 
     document.title = doc.title || document.title;
     syncSidebar(doc);
-    main.classList.remove('delco-page-enter');
-    void main.offsetWidth;
-    main.classList.add('delco-page-enter');
+    if (!quiet) {
+      main.classList.remove('delco-page-enter');
+      void main.offsetWidth;
+      main.classList.add('delco-page-enter');
+    }
 
     if (historyMode === 'push') {
       window.history.pushState({ delcoShell: 1 }, '', finalUrl);
@@ -297,7 +301,7 @@
       .then(function () {
         untrapPageSideEffects();
         showPageMessages(doc);
-        if (typeof window.delcoScrollToTop === 'function') window.delcoScrollToTop();
+        if (!quiet && typeof window.delcoScrollToTop === 'function') window.delcoScrollToTop();
         try {
           window.dispatchEvent(new CustomEvent('delco:page-ready', { detail: { url: finalUrl } }));
         } catch (e) { /* ignore */ }
@@ -327,8 +331,11 @@
     }
 
     pendingHref = abs;
-    setBusy(true);
-    markPending(opts.link || null);
+    // quiet: búsqueda mientras se escribe; sin círculo de carga ni aviso si otra tecla la reemplaza.
+    if (!opts.quiet) {
+      setBusy(true);
+      markPending(opts.link || null);
+    }
 
     var controller = typeof AbortController === 'function' ? new AbortController() : null;
     inflight = controller;
@@ -356,19 +363,28 @@
         });
       })
       .then(function (pack) {
-        if (!pack) return;
-        if (pendingHref !== abs) return;
+        if (!pack) return null;
+        if (pendingHref !== abs) return null;
         var historyMode = opts.history || 'push';
-        return applyPage(pack.html, pack.finalUrl, historyMode);
+        return applyPage(pack.html, pack.finalUrl, historyMode, opts.quiet).then(function () { return true; });
       })
       .catch(function (err) {
-        if (err && err.name === 'AbortError') return;
-        if (typeof window.showToast === 'function') {
-          window.showToast('No se pudo cargar la página. Reintenta.', 'danger');
+        // null: la reemplazó otra navegación o ya se está yendo a otra página. No es un fallo.
+        if (err && err.name === 'AbortError') {
+          // #region agent log
+          fetch('http://127.0.0.1:7785/ingest/b2be8870-b714-4f64-afb2-733d081ee38c',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'7618a8'},body:JSON.stringify({sessionId:'7618a8',hypothesisId:'D',location:'delco_nav_guard.js:visit',message:'navegacion abortada sin alTerminar',data:{quiet:!!opts.quiet,url:abs},timestamp:Date.now()})}).catch(()=>{});
+          // #endregion
+          return null;
         }
+        if (typeof window.showToast === 'function') {
+          window.showToast(opts.quiet ? 'No se pudo buscar. Revisa tu conexión e intenta de nuevo.' : 'No se pudo cargar la página. Reintenta.', 'danger');
+        }
+        return false;
       })
-      .then(function () {
+      .then(function (ok) {
         if (pendingHref === abs) resetGuard();
+        if (ok == null) return;
+        if (typeof opts.alTerminar === 'function') opts.alTerminar(ok === true);
       });
   }
 

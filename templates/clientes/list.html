@@ -195,6 +195,8 @@
     </div>
   </div>
 
+  {% include 'partials/_busqueda_rapida.html' with param='q' valor=q placeholder='Buscar cliente, dirección, comuna, serie…' %}
+
   <div class="table-responsive">
     <table class="table table-hover align-middle mb-0" id="tablaClientes">
       <thead class="table-delco">

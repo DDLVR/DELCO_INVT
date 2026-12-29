@@ -1,0 +1,44 @@
+{% load custom_filters %}
+{% for reg in registros %}
+<tr data-moreapp-id="{{ reg.pk }}" data-envio="{% if reg.fecha_envio %}{{ reg.fecha_envio|date:'U' }}{% endif %}">
+  <td class="delco-cell-wrap">
+    <a href="{% url 'reportes_moreapp_detalle' reg.pk %}?next={{ volver_a|urlencode:'' }}" class="fw-bold text-decoration-none js-abrir-informe">
+      {{ reg.nombre_formulario|default:"Informe" }}
+    </a>
+    <div class="small text-muted">#{{ reg.numero_correlativo|default:reg.pk }}</div>
+  </td>
+  <td class="small delco-cell-wrap">
+    {% if reg.cliente_visible %}
+      {{ reg.cliente_visible }}
+      {% if reg.cliente_codigo_visible and reg.cliente_codigo_visible != reg.cliente_visible %}
+      <div class="text-muted">{{ reg.cliente_codigo_visible }}</div>
+      {% endif %}
+    {% else %}
+      <span class="text-muted">Sin cliente</span>
+    {% endif %}
+  </td>
+  <td class="small d-none d-md-table-cell">{{ reg.tecnico_visible|default:"—" }}</td>
+  <td class="small text-nowrap">
+    {% if reg.fecha_envio %}{{ reg.fecha_envio|date:"d/m/Y H:i" }}{% else %}—{% endif %}
+    {% if reg.envejecido %}<div class="text-danger">Más de 7 días</div>{% endif %}
+    {% if reg.historico_tardio %}<div class="text-warning">Antiguo al llegar</div>{% endif %}
+  </td>
+  <td class="js-estado-cell">{% badge_moreapp_revision reg.estado_revision reg.get_estado_revision_display %}</td>
+  <td class="small d-none d-md-table-cell delco-cell-wrap js-alerta-cell">
+    {% if cola == 'validados' %}
+      {% if reg.revisado_nombre %}{{ reg.revisado_nombre }}{% else %}<span class="text-muted">Sin cuenta registrada</span>{% endif %}
+      {% if reg.fecha_revision %}<div class="text-muted">{{ reg.fecha_revision|date:"d/m/Y" }}</div>{% endif %}
+    {% elif reg.alerta_preview %}{{ reg.alerta_preview }}{% else %}<span class="text-muted">Sin advertencias</span>{% endif %}
+  </td>
+  <td class="text-end text-nowrap">
+    <a href="{% url 'reportes_moreapp_detalle' reg.pk %}?next={{ volver_a|urlencode:'' }}" class="btn btn-sm btn-outline-primary js-abrir-informe">Abrir informe</a>
+  </td>
+</tr>
+{% empty %}
+<tr class="js-validacion-vacio">
+  <td colspan="7" class="text-center text-muted py-4">
+    <i class="bi bi-{% if buscar %}search{% else %}check2-circle{% endif %} fs-4 d-block mb-2"></i>
+    {% if buscar %}Ningún informe coincide con «{{ buscar }}».{% elif cola == 'validados' %}No hay informes validados{% if hay_filtros %} con este filtro{% endif %}.{% elif cola == 'historicos' %}No hay informes históricos{% if hay_filtros %} con este filtro{% endif %}.{% else %}No hay informes pendientes de validación{% if hay_filtros %} con este filtro{% endif %}.{% endif %}
+  </td>
+</tr>
+{% endfor %}

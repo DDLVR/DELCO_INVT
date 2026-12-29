@@ -72,6 +72,8 @@
     </div>
   </div>
 
+  {% include 'partials/_busqueda_rapida.html' with param='query' valor=query placeholder='Buscar nombre o id…' %}
+
   <div class="delco-catalogo-panel">
     {% if truncadas %}
     <div class="px-3 pt-2 small text-muted">Se muestran las primeras {{ filas|length }} filas de {{ total }}.</div>

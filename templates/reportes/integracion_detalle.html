@@ -13,19 +13,13 @@
       <p class="delco-catalogo-kicker mb-1">Reportes MoreApp</p>
       <h1 class="h3 mb-1">{{ registro.nombre_formulario|default:"Informe" }}</h1>
       <p class="mb-1">
-        {% if d.cliente_nombre or d.cliente_codigo %}{{ d.cliente_nombre|default:d.cliente_codigo }}{% endif %}
-        {% if d.tecnico_responsable %}{% if d.cliente_nombre or d.cliente_codigo %} · {% endif %}{{ d.tecnico_responsable }}{% endif %}
-        {% if informe_fecha_trabajo %}{% if d.cliente_nombre or d.cliente_codigo or d.tecnico_responsable %} · {% endif %}{{ informe_fecha_trabajo }}{% endif %}
+        {{ encabezado|join:" · " }}
       </p>
-      <p class="text-muted mb-2">Informe N° {{ registro.numero_correlativo|default:registro.pk }}</p>
+      <p class="text-muted mb-2">Informe N° {{ registro.numero_correlativo|default:registro.pk }}{% if registro.fecha_envio %} · Llegó a MoreApp {{ registro.fecha_envio|date:"d/m/Y H:i" }}{% endif %}</p>
       <div class="d-flex flex-wrap gap-2 align-items-center">
         {% if es_alerta_critica %}
         <span class="badge bg-danger">
           <i class="bi bi-exclamation-octagon-fill"></i> Alerta crítica
-        </span>
-        {% elif registro.alerta_doble_trabajo %}
-        <span class="badge bg-warning text-dark">
-          <i class="bi bi-exclamation-triangle-fill"></i> Alerta doble trabajo
         </span>
         {% endif %}
         {% if registro.estado_revision == 'PENDIENTE' %}
@@ -105,45 +99,7 @@
     </div>
   </div>
 
-  <!-- Alerta si aplica (texto legible; el detalle técnico queda abajo en Alertas y pendientes) -->
-  {% if es_alerta_critica %}
-  <div class="alert alert-danger d-flex align-items-start gap-2 mb-4">
-    <i class="bi bi-exclamation-octagon-fill fs-5 flex-shrink-0 mt-1"></i>
-    <div>
-      <strong>Alerta crítica — equipo en otro cliente (sin reasignación automática)</strong>
-      {% if bloqueos_operativos %}
-        {% with b=bloqueos_operativos.0 %}
-        <div class="mt-1">
-          {% if b.tipo_equipo %}{{ b.tipo_equipo }}{% if b.identificador %} {{ b.identificador }}{% endif %}: {% endif %}{{ b.motivo }}
-        </div>
-        {% endwith %}
-      {% elif registro.descripcion_alerta %}
-        <div class="mt-1">{{ registro.descripcion_alerta }}</div>
-      {% endif %}
-      <div class="small mt-2">Revisa inventario y cliente, corrige la asignación y luego valida el informe.</div>
-    </div>
-  </div>
-  {% elif bloqueos_operativos %}
-  <div class="alert {% if bloqueos_operativos.0.origen == 'regla_operativa' %}alert-danger{% else %}alert-warning{% endif %} d-flex align-items-start gap-2 mb-4">
-    <i class="bi bi-exclamation-triangle-fill fs-5 flex-shrink-0 mt-1"></i>
-    <div>
-      {% with b=bloqueos_operativos.0 %}
-      <strong>{{ b.origen_label }}:</strong>
-      {% if b.tipo_equipo %}{{ b.tipo_equipo }}{% if b.identificador %} {{ b.identificador }}{% endif %} — {% endif %}{{ b.motivo }}
-      {% endwith %}
-      {% if bloqueos_operativos|length > 1 %}
-      <div class="small mt-1 text-muted">Hay {{ bloqueos_operativos|length }} alertas; el detalle completo está más abajo.</div>
-      {% endif %}
-    </div>
-  </div>
-  {% elif registro.alerta_doble_trabajo and registro.descripcion_alerta %}
-  <div class="alert alert-warning d-flex align-items-start gap-2 mb-4">
-    <i class="bi bi-exclamation-triangle-fill fs-5 flex-shrink-0 mt-1"></i>
-    <div>
-      <strong>Posible doble trabajo:</strong> {{ registro.descripcion_alerta }}
-    </div>
-  </div>
-  {% endif %}
+  {% include 'reportes/_informe_revisar.html' %}
 
   {% if registro.mensaje_error %}
   <div class="alert alert-danger mb-4">
@@ -169,6 +125,9 @@
   </div>
   {% endif %}
 
+  {% if secciones %}
+  {% include 'reportes/_informe_secciones.html' %}
+  {% else %}
   {% if informe_fotos %}
   <div class="card shadow-sm mb-4 delco-panel-card" id="fotos-trabajo">
     <div class="card-header card-header-delco py-2">
@@ -202,568 +161,39 @@
   </div>
   {% endif %}
 
-  <div class="row g-4">
-
-    <!-- Datos del trabajo -->
-    <div class="col-12">
-    <p class="small text-muted mb-3">Datos del cliente y del trabajo</p>
-
-    {% if d.formulario_canonico == 'LECTURA' %}
-
-      <!-- LECTURA: Cliente + Suministro -->
-      <div class="card shadow-sm mb-4 delco-panel-card">
-        <div class="card-header card-header-delco py-2">
-          <h6 class="mb-0"><i class="bi bi-person-fill"></i> Cliente</h6>
-        </div>
-        <div class="card-body">
-          <dl class="row mb-0">
-            <dt class="col-sm-5">Código</dt>
-            <dd class="col-sm-7">{{ d.cliente_codigo|default:"—" }}</dd>
-            <dt class="col-sm-5">Nombre</dt>
-            <dd class="col-sm-7">{{ d.cliente_nombre|default:"—" }}</dd>
-            <dt class="col-sm-5">Dirección de suministro</dt>
-            <dd class="col-sm-7">{{ d.cliente_direccion|default:"—" }}</dd>
-            <dt class="col-sm-5">Comuna</dt>
-            <dd class="col-sm-7">{{ d.cliente_comuna|default:"—" }}</dd>
-            <dt class="col-sm-5">Tipo suministro</dt>
-            <dd class="col-sm-7">{{ d.tipo_suministro|default:"—" }}</dd>
-          </dl>
-        </div>
-      </div>
-
-      <!-- LECTURA: Medidor -->
-      <div class="card shadow-sm mb-4 delco-panel-card">
-        <div class="card-header card-header-delco py-2">
-          <h6 class="mb-0"><i class="bi bi-speedometer2"></i> Medidor</h6>
-        </div>
-        <div class="card-body">
-          <dl class="row mb-0">
-            <dt class="col-sm-5">Serie (SC4I)</dt>
-            <dd class="col-sm-7">{{ d.serial_number|default:"—" }}</dd>
-            <dt class="col-sm-5">SN Fabricante</dt>
-            <dd class="col-sm-7">
-              {% with raw=registro.datos_recibidos %}
-                {{ raw.data.clienteParaMantenimiento.SNMANUFACTURER2|default:"—" }}
-              {% endwith %}
-            </dd>
-            <dt class="col-sm-5">Marca</dt>
-            <dd class="col-sm-7">{{ d.marca_medidor|default:"—" }}</dd>
-          </dl>
-        </div>
-      </div>
-
-      <!-- LECTURA: Visita -->
-      <div class="card shadow-sm mb-4 delco-panel-card">
-        <div class="card-header card-header-delco py-2">
-          <h6 class="mb-0"><i class="bi bi-clipboard2-check"></i> Visita</h6>
-        </div>
-        <div class="card-body">
-          <dl class="row mb-0">
-            <dt class="col-sm-5">Estado</dt>
-            <dd class="col-sm-7">{{ d.estado|default:"—" }}</dd>
-            <dt class="col-sm-5">Tipo de incidencia</dt>
-            <dd class="col-sm-7">{{ d.actividad|default:"—" }}</dd>
-            <dt class="col-sm-5">Formato CSV</dt>
-            <dd class="col-sm-7">{{ d.formato_csv|default:"—" }}</dd>
-            <dt class="col-sm-5">Fecha de la visita</dt>
-            <dd class="col-sm-7">{{ informe_fecha_trabajo|default:"—" }}</dd>
-          </dl>
-        </div>
-      </div>
-
-      <!-- LECTURA: Contacto en terreno (sólo si hay datos) -->
-      {% if d.contacto_nombre or d.contacto_telefono or d.contacto_correo %}
-      <div class="card shadow-sm mb-4 delco-panel-card">
-        <div class="card-header delco-card-header-warn py-2">
-          <h6 class="mb-0"><i class="bi bi-telephone-fill"></i> Contacto en terreno</h6>
-        </div>
-        <div class="card-body">
-          <dl class="row mb-0">
-            <dt class="col-sm-5">Nombre</dt>
-            <dd class="col-sm-7">{{ d.contacto_nombre|default:"—" }}</dd>
-            <dt class="col-sm-5">Teléfono</dt>
-            <dd class="col-sm-7">{{ d.contacto_telefono|default:"—" }}</dd>
-            <dt class="col-sm-5">Correo</dt>
-            <dd class="col-sm-7">{{ d.contacto_correo|default:"—" }}</dd>
-          </dl>
-        </div>
-      </div>
-      {% endif %}
-
-      <!-- LECTURA: Técnico -->
-      <div class="card shadow-sm mb-4 delco-panel-card">
-        <div class="card-header delco-card-header-info py-2">
-          <h6 class="mb-0"><i class="bi bi-person-badge"></i> Técnico responsable</h6>
-        </div>
-        <div class="card-body">
-          <dl class="row mb-0">
-            <dt class="col-sm-5">Nombre</dt>
-            <dd class="col-sm-7">{{ d.tecnico_responsable|default:"—" }}</dd>
-          </dl>
-        </div>
-      </div>
-
-      {% if d.observacion %}
-      <div class="card shadow-sm mb-4 delco-panel-card">
-        <div class="card-header delco-card-header-muted py-2">
-          <h6 class="mb-0"><i class="bi bi-chat-left-text"></i> Observación</h6>
-        </div>
-        <div class="card-body">
-          <p class="mb-0">{{ d.observacion }}</p>
-        </div>
-      </div>
-      {% endif %}
-
-    {% elif d.formulario_canonico == 'MANTENIMIENTO_TELEMETRIA_V3' %}
-
-      <!-- MANTENIMIENTO: Cliente -->
-      <div class="card shadow-sm mb-4 delco-panel-card">
-        <div class="card-header card-header-delco py-2">
-          <h6 class="mb-0"><i class="bi bi-person-fill"></i> Cliente</h6>
-        </div>
-        <div class="card-body">
-          <dl class="row mb-0">
-            <dt class="col-sm-5">Código</dt>
-            <dd class="col-sm-7">{{ d.cliente_codigo|default:"—" }}</dd>
-            <dt class="col-sm-5">Nro cliente</dt>
-            <dd class="col-sm-7">{{ d.nro_cliente|default:"—" }}</dd>
-            <dt class="col-sm-5">Nombre</dt>
-            <dd class="col-sm-7">{{ d.cliente_nombre|default:"—" }}</dd>
-            <dt class="col-sm-5">Dirección</dt>
-            <dd class="col-sm-7">{{ d.cliente_direccion|default:"—" }}</dd>
-            <dt class="col-sm-5">Comuna</dt>
-            <dd class="col-sm-7">{{ d.cliente_comuna|default:"—" }}</dd>
-            <dt class="col-sm-5">Sector</dt>
-            <dd class="col-sm-7">{{ d.sector|default:"—" }}</dd>
-          </dl>
-        </div>
-      </div>
-
-      <!-- MANTENIMIENTO: Equipo / Empalme -->
-      <div class="card shadow-sm mb-4 delco-panel-card">
-        <div class="card-header card-header-delco py-2">
-          <h6 class="mb-0"><i class="bi bi-cpu"></i> Equipo y Empalme</h6>
-        </div>
-        <div class="card-body">
-          <dl class="row mb-0">
-            <dt class="col-sm-5">Nro aparato</dt>
-            <dd class="col-sm-7">{{ d.nro_aparato|default:"—" }}</dd>
-            <dt class="col-sm-5">Marca aparato</dt>
-            <dd class="col-sm-7">{{ d.marca_aparato|default:"—" }}</dd>
-            <dt class="col-sm-5">Tipo modelo</dt>
-            <dd class="col-sm-7">{{ d.tipo_modelo|default:"—" }}</dd>
-            <dt class="col-sm-5">Descripción prop.</dt>
-            <dd class="col-sm-7">{{ d.descripcion_prop|default:"—" }}</dd>
-            <dt class="col-sm-5">Expr 1008</dt>
-            <dd class="col-sm-7">{{ d.expr_1008|default:"—" }}</dd>
-            <dt class="col-sm-5">COD Tarifa</dt>
-            <dd class="col-sm-7">{{ d.cod_tarifa|default:"—" }}</dd>
-            <dt class="col-sm-5">Proceso de lectura</dt>
-            <dd class="col-sm-7">{{ d.proceso_lectura|default:"—" }}</dd>
-            <dt class="col-sm-5">Amperes</dt>
-            <dd class="col-sm-7">{{ d.amperes|default:"—" }}</dd>
-            <dt class="col-sm-5">Protección empalme</dt>
-            <dd class="col-sm-7">{{ d.proteccion_empalme|default:"—" }}</dd>
-            <dt class="col-sm-5">Potencia contratada</dt>
-            <dd class="col-sm-7">{{ d.potencia_contratada|default:"—" }}</dd>
-            <dt class="col-sm-5">Tipo empalme</dt>
-            <dd class="col-sm-7">{{ d.tipo_empalme|default:"—" }}</dd>
-          </dl>
-        </div>
-      </div>
-
-      <!-- MANTENIMIENTO: Diagnóstico / Trabajo -->
-      <div class="card shadow-sm mb-4 delco-panel-card">
-        <div class="card-header card-header-delco py-2">
-          <h6 class="mb-0"><i class="bi bi-clipboard2-pulse"></i> Diagnóstico y Trabajo</h6>
-        </div>
-        <div class="card-body">
-          <dl class="row mb-0">
-            <dt class="col-sm-5">Estado</dt>
-            <dd class="col-sm-7">{{ d.estado|default:"—" }}</dd>
-            <dt class="col-sm-5">Tipo de incidencia</dt>
-            <dd class="col-sm-7">{{ d.actividad|default:"—" }}</dd>
-            <dt class="col-sm-5">Datos medidor correctos</dt>
-            <dd class="col-sm-7">{{ d.datos_medidor_correctos|default:"—" }}</dd>
-            <dt class="col-sm-5">Diagnóstico</dt>
-            <dd class="col-sm-7">{{ d.diagnostico|default:"—" }}</dd>
-            <dt class="col-sm-5">Trabajo principal</dt>
-            <dd class="col-sm-7">{{ d.trabajo_principal|default:"—" }}</dd>
-            <dt class="col-sm-5">Consumo no registrado</dt>
-            <dd class="col-sm-7">{{ d.cliente_consumo_no_registrado|default:"—" }}</dd>
-            <dt class="col-sm-5">Fecha de la visita</dt>
-            <dd class="col-sm-7">{{ informe_fecha_trabajo|default:"—" }}</dd>
-          </dl>
-        </div>
-      </div>
-
-      <!-- MANTENIMIENTO: Telemetría -->
-      <div class="card shadow-sm mb-4 delco-panel-card">
-        <div class="card-header card-header-delco py-2">
-          <h6 class="mb-0"><i class="bi bi-router"></i> Telemetría</h6>
-        </div>
-        <div class="card-body">
-          <dl class="row mb-0">
-            <dt class="col-sm-5">Nro modem encontrado</dt>
-            <dd class="col-sm-7">{{ d.modem_encontrado|default:"—" }}</dd>
-            <dt class="col-sm-5">Nro modem dejado</dt>
-            <dd class="col-sm-7">{{ d.modem_dejado|default:"—" }}</dd>
-            <dt class="col-sm-5">Marca modem dejado</dt>
-            <dd class="col-sm-7">{{ d.marca_modem_dejado|default:"—" }}</dd>
-            <dt class="col-sm-5">IP dejada</dt>
-            <dd class="col-sm-7">{{ d.ip_dejada|default:"—" }}</dd>
-            <dt class="col-sm-5">Puerto dejado</dt>
-            <dd class="col-sm-7">{{ d.puerto_dejado|default:"—" }}</dd>
-          </dl>
-        </div>
-      </div>
-
-      <!-- MANTENIMIENTO: Contacto -->
-      {% if d.contacto_nombre or d.contacto_telefono or d.contacto_correo or d.nombre_autoriza %}
-      <div class="card shadow-sm mb-4 delco-panel-card">
-        <div class="card-header delco-card-header-warn py-2">
-          <h6 class="mb-0"><i class="bi bi-telephone-fill"></i> Contacto y Autorización</h6>
-        </div>
-        <div class="card-body">
-          <dl class="row mb-0">
-            <dt class="col-sm-5">Nombre contacto</dt>
-            <dd class="col-sm-7">{{ d.contacto_nombre|default:"—" }}</dd>
-            <dt class="col-sm-5">Teléfono</dt>
-            <dd class="col-sm-7">{{ d.contacto_telefono|default:"—" }}</dd>
-            <dt class="col-sm-5">Correo</dt>
-            <dd class="col-sm-7">{{ d.contacto_correo|default:"—" }}</dd>
-            <dt class="col-sm-5">Autoriza</dt>
-            <dd class="col-sm-7">{{ d.nombre_autoriza|default:"—" }}</dd>
-          </dl>
-        </div>
-      </div>
-      {% endif %}
-
-      <!-- MANTENIMIENTO: Técnicos -->
-      <div class="card shadow-sm mb-4 delco-panel-card">
-        <div class="card-header delco-card-header-info py-2">
-          <h6 class="mb-0"><i class="bi bi-person-badge"></i> Técnicos</h6>
-        </div>
-        <div class="card-body">
-          <dl class="row mb-0">
-            <dt class="col-sm-5">Responsable</dt>
-            <dd class="col-sm-7">{{ d.tecnico_responsable|default:"—" }}</dd>
-            <dt class="col-sm-5">Asistente</dt>
-            <dd class="col-sm-7">{{ d.tecnico_asistente|default:"—" }}</dd>
-          </dl>
-        </div>
-      </div>
-
-      {% if d.observacion %}
-      <div class="card shadow-sm mb-4 delco-panel-card">
-        <div class="card-header delco-card-header-muted py-2">
-          <h6 class="mb-0"><i class="bi bi-chat-left-text"></i> Observación</h6>
-        </div>
-        <div class="card-body">
-          <p class="mb-0">{{ d.observacion }}</p>
-        </div>
-      </div>
-      {% endif %}
-
-    {% elif d.formulario_canonico == 'REGISTRO_MEDIDORES_TELEMETRIA_V3' %}
-
-      <div class="accordion mb-4" id="accordionRegistroMoreApp">
-
-        <!-- CABECERA PRINCIPAL -->
-        <div class="accordion-item border-success">
-          <h2 class="accordion-header" id="headingTecnicosDejados">
-            <button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#collapseTecnicosDejados" aria-expanded="true" aria-controls="collapseTecnicosDejados">
-              <i class="bi bi-hdd-network me-2"></i> Datos técnicos dejados
-            </button>
-          </h2>
-          <div id="collapseTecnicosDejados" class="accordion-collapse collapse show" aria-labelledby="headingTecnicosDejados" data-bs-parent="#accordionRegistroMoreApp">
-            <div class="accordion-body p-0">
-              <ul class="list-group list-group-flush small">
-                <li class="list-group-item d-flex justify-content-between"><span>Nro medidor dejado</span><strong>{{ d.medidor_dejado_numero|default:"—" }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Marca medidor dejado</span><strong>{{ d.marca_medidor_dejado|default:"—" }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Número de modem</span><strong>{{ d.modem_numero|default:"—" }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Puerto</span><strong>{{ d.puerto_dejado|default:"—" }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>IP dejada</span><strong>{{ d.ip_dejada|default:"—" }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Proveedor de datos</span><strong>{{ d.proveedor_datos|default:"—" }}</strong></li>
-              </ul>
-            </div>
-          </div>
-        </div>
-
-        <div class="accordion-item">
-          <h2 class="accordion-header" id="headingTecnicosEncontrados">
-            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapseTecnicosEncontrados" aria-expanded="false" aria-controls="collapseTecnicosEncontrados">
-              <i class="bi bi-speedometer2 me-2"></i> Datos técnicos encontrados
-            </button>
-          </h2>
-          <div id="collapseTecnicosEncontrados" class="accordion-collapse collapse" aria-labelledby="headingTecnicosEncontrados" data-bs-parent="#accordionRegistroMoreApp">
-            <div class="accordion-body p-0">
-              <ul class="list-group list-group-flush small">
-                <li class="list-group-item d-flex justify-content-between"><span>Marca aparato</span><strong>{{ d.marca_aparato|default:"—" }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Modelo aparato</span><strong>{{ d.modelo_aparato|default:"—" }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Nro medidor activo</span><strong>{{ d.medidor_activo_numero|default:"—" }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Lectura medidor activo</span><strong>{{ d.medidor_activo_lectura|default:"—" }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Nro medidor reactivo</span><strong>{{ d.medidor_reactivo_numero|default:"—" }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Lectura medidor reactivo</span><strong>{{ d.medidor_reactivo_lectura|default:"—" }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Demanda HP</span><strong>{{ d.demanda_hp|default:"—" }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Demanda FP</span><strong>{{ d.demanda_fp|default:"—" }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Múltiplo de lectura</span><strong>{{ d.multiplo_lectura|default:"—" }}</strong></li>
-              </ul>
-            </div>
-          </div>
-        </div>
-
-        <div class="accordion-item">
-          <h2 class="accordion-header" id="headingClienteRegistro">
-            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapseClienteRegistro" aria-expanded="false" aria-controls="collapseClienteRegistro">
-              <i class="bi bi-person-fill me-2"></i> Datos de cliente
-            </button>
-          </h2>
-          <div id="collapseClienteRegistro" class="accordion-collapse collapse" aria-labelledby="headingClienteRegistro" data-bs-parent="#accordionRegistroMoreApp">
-            <div class="accordion-body p-0">
-              <ul class="list-group list-group-flush small">
-                <li class="list-group-item d-flex justify-content-between"><span>Empresa</span><strong>{{ d.empresa|default:"—" }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Actividad</span><strong>{{ d.actividad|default:"—" }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Cliente</span><strong>{{ d.cliente_codigo|default:"—" }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Cliente1</span><strong>{{ d.cliente_1|default:"—" }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Nombre</span><strong>{{ d.cliente_nombre|default:"—" }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Dirección</span><strong>{{ d.cliente_direccion|default:"—" }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Comuna</span><strong>{{ d.cliente_comuna|default:"—" }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Nueva ruta</span><strong>{{ d.nueva_ruta|default:"—" }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Trabajo</span><strong>{{ d.trabajo|default:"—" }}</strong></li>
-              </ul>
-            </div>
-          </div>
-        </div>
-
-        <div class="accordion-item">
-          <h2 class="accordion-header" id="headingConfigRegistro">
-            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapseConfigRegistro" aria-expanded="false" aria-controls="collapseConfigRegistro">
-              <i class="bi bi-sliders me-2"></i> Configuración de trabajo
-            </button>
-          </h2>
-          <div id="collapseConfigRegistro" class="accordion-collapse collapse" aria-labelledby="headingConfigRegistro" data-bs-parent="#accordionRegistroMoreApp">
-            <div class="accordion-body p-0">
-              <ul class="list-group list-group-flush small">
-                <li class="list-group-item d-flex justify-content-between"><span>Estado</span><strong>{{ d.estado|default:"—" }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Con o sin SIM</span><strong>{{ d.con_sim|default:"—" }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Tipo de incidencia</span><strong>{{ d.tipo_incidencia|default:"—" }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Tipo telemetría</span><strong>{{ d.tipo_telemetria|default:"—" }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Fecha</span><strong>{{ informe_fecha_trabajo|default:"—" }}</strong></li>
-              </ul>
-            </div>
-          </div>
-        </div>
-
-        <div class="accordion-item">
-          <h2 class="accordion-header" id="headingContactoRegistro">
-            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapseContactoRegistro" aria-expanded="false" aria-controls="collapseContactoRegistro">
-              <i class="bi bi-people-fill me-2"></i> Contacto y Técnicos
-            </button>
-          </h2>
-          <div id="collapseContactoRegistro" class="accordion-collapse collapse" aria-labelledby="headingContactoRegistro" data-bs-parent="#accordionRegistroMoreApp">
-            <div class="accordion-body p-0">
-              <ul class="list-group list-group-flush small">
-                <li class="list-group-item d-flex justify-content-between"><span>Nombre contacto</span><strong>{{ d.contacto_nombre|default:"—" }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Teléfono</span><strong>{{ d.contacto_telefono|default:"—" }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Correo</span><strong>{{ d.contacto_correo|default:"—" }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Autoriza cambio</span><strong>{{ d.nombre_autoriza|default:"—" }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Técnico Delco</span><strong>{{ d.tecnico_responsable|default:"—" }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Técnico Certelec</span><strong>{{ d.tecnico_certelec|default:"—" }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Técnico asistente</span><strong>{{ d.tecnico_asistente|default:"—" }}</strong></li>
-              </ul>
-            </div>
-          </div>
-        </div>
-
-        {% if d.observacion %}
-        <div class="accordion-item">
-          <h2 class="accordion-header" id="headingObsRegistro">
-            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapseObsRegistro" aria-expanded="false" aria-controls="collapseObsRegistro">
-              <i class="bi bi-chat-left-text me-2"></i> Observación del trabajo
-            </button>
-          </h2>
-          <div id="collapseObsRegistro" class="accordion-collapse collapse" aria-labelledby="headingObsRegistro" data-bs-parent="#accordionRegistroMoreApp">
-            <div class="accordion-body">
-              <p class="mb-0">{{ d.observacion }}</p>
-            </div>
-          </div>
-        </div>
-        {% endif %}
-
-      </div>
-
-    {% else %}
-
-      <!-- Vista genérica para otros formularios (Mantenimiento, Registro Medidores, etc.) -->
-
-      {% if d.cliente_codigo or d.cliente_nombre or d.cliente_direccion or d.cliente_comuna %}
-      <div class="card shadow-sm mb-4 delco-panel-card">
-        <div class="card-header card-header-delco py-2">
-          <h6 class="mb-0"><i class="bi bi-person-fill"></i> Cliente</h6>
-        </div>
-        <div class="card-body">
-          <dl class="row mb-0">
-            {% if d.cliente_codigo %}
-            <dt class="col-sm-4">Código</dt>
-            <dd class="col-sm-8">{{ d.cliente_codigo }}</dd>
-            {% endif %}
-            {% if d.cliente_nombre %}
-            <dt class="col-sm-4">Nombre</dt>
-            <dd class="col-sm-8">{{ d.cliente_nombre }}</dd>
-            {% endif %}
-            {% if d.cliente_direccion %}
-            <dt class="col-sm-4">Dirección</dt>
-            <dd class="col-sm-8">{{ d.cliente_direccion }}</dd>
-            {% endif %}
-            {% if d.cliente_comuna %}
-            <dt class="col-sm-4">Comuna</dt>
-            <dd class="col-sm-8">{{ d.cliente_comuna }}</dd>
-            {% endif %}
-          </dl>
-        </div>
-      </div>
-      {% endif %}
-
-      {% if d.actividad or d.trabajo or d.empresa or d.con_sim or d.tipo_telemetria or informe_fecha_trabajo %}
-      <div class="card shadow-sm mb-4 delco-panel-card">
-        <div class="card-header card-header-delco py-2">
-          <h6 class="mb-0"><i class="bi bi-tools"></i> Trabajo</h6>
-        </div>
-        <div class="card-body">
-          <dl class="row mb-0">
-            {% if d.actividad %}
-            <dt class="col-sm-4">Actividad</dt>
-            <dd class="col-sm-8">{{ d.actividad }}</dd>
-            {% endif %}
-            {% if d.trabajo %}
-            <dt class="col-sm-4">Trabajo</dt>
-            <dd class="col-sm-8">{{ d.trabajo }}</dd>
-            {% endif %}
-            {% if d.empresa %}
-            <dt class="col-sm-4">Empresa</dt>
-            <dd class="col-sm-8">{{ d.empresa }}</dd>
-            {% endif %}
-            {% if d.con_sim %}
-            <dt class="col-sm-4">Con SIM</dt>
-            <dd class="col-sm-8">{{ d.con_sim }}</dd>
-            {% endif %}
-            {% if d.tipo_telemetria %}
-            <dt class="col-sm-4">Tipo telemetría</dt>
-            <dd class="col-sm-8">{{ d.tipo_telemetria }}</dd>
-            {% endif %}
-            {% if informe_fecha_trabajo %}
-            <dt class="col-sm-4">Fecha trabajo</dt>
-            <dd class="col-sm-8">{{ informe_fecha_trabajo }}</dd>
-            {% endif %}
-          </dl>
-        </div>
-      </div>
-      {% endif %}
-
-      {% if d.tecnico_responsable or d.tecnico_asistente %}
-      <div class="card shadow-sm mb-4 delco-panel-card">
-        <div class="card-header delco-card-header-info py-2">
-          <h6 class="mb-0"><i class="bi bi-person-badge"></i> Técnicos</h6>
-        </div>
-        <div class="card-body">
-          <dl class="row mb-0">
-            {% if d.tecnico_responsable %}
-            <dt class="col-sm-4">Responsable</dt>
-            <dd class="col-sm-8">{{ d.tecnico_responsable }}</dd>
-            {% endif %}
-            {% if d.tecnico_asistente %}
-            <dt class="col-sm-4">Asistente</dt>
-            <dd class="col-sm-8">{{ d.tecnico_asistente }}</dd>
-            {% endif %}
-          </dl>
-        </div>
-      </div>
-      {% endif %}
-
-      {% if d.observacion %}
-      <div class="card shadow-sm mb-4 delco-panel-card">
-        <div class="card-header delco-card-header-muted py-2">
-          <h6 class="mb-0"><i class="bi bi-chat-left-text"></i> Observación</h6>
-        </div>
-        <div class="card-body">
-          <p class="mb-0">{{ d.observacion }}</p>
-        </div>
-      </div>
-      {% endif %}
-
-    {% endif %}
-
-    </div>
-  </div>
-
-  {% if respuestas_formulario %}
-  <div class="card shadow-sm mb-4 delco-panel-card" id="detalle-registrado">
+  {% if grupos_datos %}
+  <div class="card shadow-sm mb-4 delco-panel-card" id="datos-informe">
     <div class="card-header card-header-delco py-2">
-      <h6 class="mb-0"><i class="bi bi-ui-checks"></i> Detalle de lo registrado</h6>
+      <h6 class="mb-0"><i class="bi bi-list-ul"></i> Datos del cliente y los equipos</h6>
     </div>
-    <div class="card-body">
-      {% include "integraciones/_moreapp_respuestas.html" with campos=respuestas_formulario %}
+    <div class="card-body delco-datos-grupos">
+      {% for grupo in grupos_datos %}
+      <section>
+        <h3 class="h6 mb-2"><i class="bi {{ grupo.icono }}"></i> {{ grupo.titulo }}</h3>
+        <dl class="delco-datos-lista">
+          {% for fila in grupo.filas %}
+          <div>
+            <dt>{{ fila.etiqueta }}</dt>
+            <dd>{{ fila.valor }}{% if fila.corregido %} <span class="badge bg-info text-dark">Corregido</span>{% if fila.original %}<div class="small text-muted">En el informe: {{ fila.original }}</div>{% endif %}{% endif %}</dd>
+          </div>
+          {% endfor %}
+        </dl>
+      </section>
+      {% endfor %}
     </div>
   </div>
   {% endif %}
 
-  <div class="row g-4">
-    <div class="col-12">
+  {% endif %}
 
-      <details class="card shadow-sm mb-4 delco-panel-card">
-        <summary class="card-header delco-card-header-muted py-2">
-          <span><i class="bi bi-info-circle"></i> Datos del registro</span>
-        </summary>
-        <div class="card-body">
-          <dl class="row mb-0 small">
-            <dt class="col-sm-5 col-lg-3">Número</dt>
-            <dd class="col-sm-7 col-lg-9">{{ registro.numero_correlativo|default:"—" }}</dd>
-            <dt class="col-sm-5 col-lg-3">Formulario</dt>
-            <dd class="col-sm-7 col-lg-9">{{ registro.nombre_formulario|default:"—" }}</dd>
-            <dt class="col-sm-5 col-lg-3">Llegó a MoreApp</dt>
-            <dd class="col-sm-7 col-lg-9">{% if registro.fecha_envio %}{{ registro.fecha_envio|date:"d/m/Y H:i" }}{% else %}—{% endif %}</dd>
-            <dt class="col-sm-5 col-lg-3">Procesado</dt>
-            <dd class="col-sm-7 col-lg-9">{{ registro.fecha_procesamiento|date:"d/m/Y"|default:"—" }}</dd>
-            {% if registro.orden %}
-            <dt class="col-sm-5 col-lg-3">Orden de trabajo</dt>
-            <dd class="col-sm-7 col-lg-9"><a href="{% url 'orden_detalle' registro.orden.id %}">OT #{{ registro.orden.id }}</a></dd>
-            {% endif %}
-          </dl>
-          {% if registro.ruta_carpeta %}
-          <details class="mt-2">
-            <summary class="small text-muted">Carpeta de archivos</summary>
-            <code class="small text-break">{{ registro.ruta_carpeta }}</code>
-          </details>
-          {% endif %}
-        </div>
-      </details>
-
-      <!-- Payload JSON raw -->
-      <div class="card shadow-sm mb-4 delco-panel-card">
-        <div class="card-header delco-card-header-muted py-2 d-flex justify-content-between align-items-center">
-          <h6 class="mb-0"><i class="bi bi-code-slash"></i> Datos técnicos del envío</h6>
-          <button class="btn btn-xs btn-outline-secondary btn-sm py-0 px-2"
-                  type="button" data-bs-toggle="collapse" data-bs-target="#collapseJson">
-            Ver / Ocultar
-          </button>
-        </div>
-        <div class="collapse" id="collapseJson">
-          <div class="card-body p-0">
-            <pre class="mb-0 p-3 bg-dark text-success rounded-bottom"
-                 style="max-height:400px;overflow-y:auto;font-size:0.75rem">{{ registro.datos_recibidos|pprint }}</pre>
-          </div>
-        </div>
-      </div>
-
-      {% if mostrar_panel_operativo %}
+      {% if mostrar_panel_operativo and resultado_operativo.identificadores_cruce or mostrar_panel_operativo and movimientos_operativos or mostrar_panel_operativo and registro.actualizo_equipos or mostrar_panel_operativo and registro.actualizo_cliente %}
       <div class="card shadow-sm mb-4 border-success delco-panel-card" id="impacto-inventario">
         <div class="card-header py-2 bg-success text-white">
           <h6 class="mb-0"><i class="bi bi-box-arrow-in-down"></i> Impacto en inventario</h6>
         </div>
         <div class="card-body small">
           <p class="text-muted mb-3">
-            Resumen de lo que este informe MoreApp dejó en el sistema (cliente, equipos y movimientos).
+            Lo que este informe dejó en el sistema: cliente, equipos y movimientos.
           </p>
 
           <div class="d-flex flex-wrap gap-2 mb-3">
@@ -782,7 +212,7 @@
             {% endif %}
           </div>
 
-          {% if resultado_operativo %}
+          {% if resultado_operativo.identificadores_cruce %}
           <dl class="row mb-3">
             <dt class="col-sm-6">Estado inventario aplicado</dt>
             <dd class="col-sm-6">{{ resultado_operativo.estado_aplicado|default:"No determinado" }}</dd>
@@ -848,49 +278,13 @@
           {% else %}
           <div class="alert alert-secondary border mb-3">
             Aún no hay movimientos de inventario para este informe.
-            Usa <strong>Reprocesar inventario</strong> arriba si corresponde.
           </div>
           {% endif %}
 
-          {% if bloqueos_operativos %}
-          <h6 class="mb-2">Alertas y pendientes</h6>
-          <div class="list-group mb-0">
-            {% for b in bloqueos_operativos %}
-            <div class="list-group-item {% if b.origen == 'regla_operativa' %}list-group-item-danger{% elif b.origen == 'pendiente_revision' %}list-group-item-warning{% else %}list-group-item-secondary{% endif %}">
-              <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-                <span class="badge {{ b.origen_badge }}">
-                  <i class="bi {{ b.origen_icon }}"></i> {{ b.origen_label }}
-                </span>
-                {% if b.tipo_equipo %}
-                <span class="badge delco-badge-muted">{{ b.tipo_equipo }}{% if b.identificador %}: {{ b.identificador }}{% endif %}</span>
-                {% endif %}
-              </div>
-              <div class="fw-semibold mb-1">{{ b.motivo }}</div>
-              <div class="small text-muted mb-2">{{ b.origen_detalle }}</div>
-              {% if b.inventario_url %}
-              <a href="{{ b.inventario_url }}" class="btn btn-outline-primary btn-sm">
-                <i class="bi bi-search"></i> Revisar en inventario
-              </a>
-              {% endif %}
-            </div>
-            {% endfor %}
-          </div>
-          {% elif resultado_operativo.medidor_encontrado or resultado_operativo.modem_encontrado or resultado_operativo.sim_encontrada %}
-          <div class="alert alert-success mb-0">
-            Los equipos del informe quedaron aplicados en inventario sin pendientes bloqueantes.
-          </div>
-          {% endif %}
-          {% else %}
-          <div class="alert alert-secondary mb-0">
-            No hay resumen de impacto todavía. Pulsa <strong>Reprocesar inventario</strong> para aplicar este informe a inventario.
-          </div>
           {% endif %}
         </div>
       </div>
       {% endif %}
-
-    </div>
-  </div>
 
   {% if moreapp_geo or informe_geo_campos %}
   <div class="card shadow-sm mb-4 delco-panel-card" id="ubicacion-trabajo">
@@ -918,15 +312,16 @@
   </div>
   {% endif %}
 
-  <!-- Botón volver -->
-  <a href="{% url 'reportes_moreapp_list' %}" class="btn btn-outline-secondary">
+  {% include 'reportes/_informe_completo.html' %}
+
+  <a href="{{ volver_url }}" class="btn btn-outline-secondary">
     <i class="bi bi-arrow-left"></i> Volver a la lista
   </a>
 
 </div>
 {% endwith %}
 
-{% if fotos_respuestas_count %}
+{% if secciones or fotos_respuestas_count or informe_fotos %}
 {% include "integraciones/_moreapp_fotos_lightbox.html" %}
 {% endif %}
 

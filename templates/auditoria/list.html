@@ -68,6 +68,8 @@
         </div>
     </div>
 
+    {% include 'partials/_busqueda_rapida.html' with param='q' valor=q placeholder='Buscar acción, entidad, usuario o valor…' %}
+
     <div class="alert alert-info py-2">Mostrando hasta 500 registros. Total filtrado: <strong>{{ total }}</strong>.</div>
 
     <div class="card shadow-sm delco-panel-card">

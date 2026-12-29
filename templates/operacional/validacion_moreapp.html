@@ -10,9 +10,7 @@
      data-after-id="{{ updates_after_id|default:0 }}"
      data-hay-filtros="{% if hay_filtros %}1{% else %}0{% endif %}"
      data-cola="{{ cola|default:'' }}"
-     data-orden="{{ orden|default:'recientes' }}"
-     data-pagina="{{ page_obj.number|default:1 }}"
-     data-hay-siguiente="{% if page_obj.has_next %}1{% else %}0{% endif %}">
+     data-orden="{{ orden|default:'recientes' }}">
   <div id="js-moreapp-live-toast" class="alert alert-info border shadow-sm py-2 px-3 mb-3 d-none" role="status" aria-live="polite"></div>
   <div class="delco-validacion-cabeza mb-3">
     <div class="delco-validacion-titulo">
@@ -124,7 +122,7 @@
   </div>
 
   <div class="delco-catalogo-filters mb-3">
-    <div class="delco-filtro-builder" data-filtro-auto data-lista="js-lista-validacion">
+    <div class="delco-filtro-builder" data-filtro-auto data-navegacion="pagina">
       <div class="row g-2 align-items-end">
         <div class="col-12 col-md-4 col-xl-3">
           <label class="form-label small mb-1">Tipo de filtro</label>
@@ -168,7 +166,6 @@
               <option value="antiguos">Más antiguos primero</option>
             </select>
           </div>
-          {% include 'partials/_filtro_texto.html' with panel='q' titulo='Buscar' param='q' placeholder='Formulario, cliente, técnico, ID…' input_type='search' %}
         </div>
         <div class="col-12 col-md-3 col-xl-3 d-none js-filtro-rango">
           <label class="form-label small mb-1">Hasta</label>
@@ -190,8 +187,14 @@
       <strong>{% if cola == 'validados' %}Informes validados{% elif cola == 'historicos' %}Informes históricos{% else %}Informes por validar{% endif %}</strong>
       <span class="badge bg-secondary" data-moreapp-live="lista_count">{{ page_obj.paginator.count }}</span>
       <span class="small text-muted ms-2">Ordenados por fecha de envío en MoreApp</span>
+      <div class="input-group input-group-sm delco-busqueda-rapida ms-auto">
+        <span class="input-group-text"><i class="bi bi-search" aria-hidden="true"></i></span>
+        <input type="search" class="form-control" id="validacionBuscar" value="{{ buscar }}"
+               placeholder="Buscar cliente, técnico, formulario, número…" aria-label="Búsqueda rápida" autocomplete="off">
+        <span class="input-group-text bg-body d-none" id="validacionBuscando"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span></span>
+      </div>
     </div>
-    <div class="table-responsive">
+    <div class="table-responsive delco-inv-scroll" id="validacionScroll">
       <table class="table table-hover mb-0 align-middle" id="js-tabla-validacion">
         <thead>
           <tr>
@@ -200,77 +203,25 @@
             <th class="d-none d-md-table-cell">Técnico</th>
             <th>Llegó a MoreApp</th>
             <th>Estado</th>
-            <th class="d-none d-md-table-cell">{% if cola == 'validados' %}Validó{% else %}Qué falta{% endif %}</th>
+            <th class="d-none d-md-table-cell">{% if cola == 'validados' %}Validó{% else %}Qué revisar{% endif %}</th>
             <th></th>
           </tr>
         </thead>
         <tbody id="js-tbody-validacion">
-          {% for reg in registros %}
-          <tr data-moreapp-id="{{ reg.pk }}" data-envio="{% if reg.fecha_envio %}{{ reg.fecha_envio|date:'U' }}{% endif %}">
-            <td class="delco-cell-wrap">
-              <a href="{% url 'reportes_moreapp_detalle' reg.pk %}?next={{ request.get_full_path|urlencode }}" class="fw-bold text-decoration-none">
-                {{ reg.nombre_formulario|default:"Informe" }}
-              </a>
-              <div class="small text-muted">#{{ reg.numero_correlativo|default:reg.pk }}</div>
-            </td>
-            <td class="small delco-cell-wrap">
-              {% if reg.cliente_visible %}
-                {{ reg.cliente_visible }}
-                {% if reg.cliente_codigo_visible and reg.cliente_codigo_visible != reg.cliente_visible %}
-                <div class="text-muted">{{ reg.cliente_codigo_visible }}</div>
-                {% endif %}
-              {% else %}
-                <span class="text-muted">Sin cliente</span>
-              {% endif %}
-            </td>
-            <td class="small d-none d-md-table-cell">{{ reg.tecnico_visible|default:"—" }}</td>
-            <td class="small text-nowrap">
-              {% if reg.fecha_envio %}{{ reg.fecha_envio|date:"d/m/Y H:i" }}{% else %}—{% endif %}
-              {% if reg.envejecido %}<div class="text-danger">Más de 7 días</div>{% endif %}
-              {% if reg.historico_tardio %}<div class="text-warning">Antiguo al llegar</div>{% endif %}
-            </td>
-            <td class="js-estado-cell">{% badge_moreapp_revision reg.estado_revision reg.get_estado_revision_display %}</td>
-            <td class="small d-none d-md-table-cell delco-cell-wrap js-alerta-cell">
-              {% if cola == 'validados' %}
-                {% if reg.revisado_nombre %}{{ reg.revisado_nombre }}{% else %}<span class="text-muted">Sin cuenta registrada</span>{% endif %}
-                {% if reg.fecha_revision %}<div class="text-muted">{{ reg.fecha_revision|date:"d/m/Y" }}</div>{% endif %}
-              {% elif reg.alerta_preview %}{{ reg.alerta_preview }}{% else %}<span class="text-muted">Listo para validar</span>{% endif %}
-            </td>
-            <td class="text-end text-nowrap">
-              <a href="{% url 'reportes_moreapp_detalle' reg.pk %}?next={{ request.get_full_path|urlencode }}" class="btn btn-sm btn-outline-primary">Abrir informe</a>
-            </td>
-          </tr>
-          {% empty %}
-          <tr class="js-validacion-vacio">
-            <td colspan="7" class="text-center text-muted py-4">
-              <i class="bi bi-check2-circle fs-4 d-block mb-2"></i>
-              {% if cola == 'validados' %}No hay informes validados{% if hay_filtros %} con este filtro{% endif %}.{% elif cola == 'historicos' %}No hay informes históricos{% if buscar or formulario %} con este filtro{% endif %}.{% else %}No hay informes pendientes de validación{% if hay_filtros %} con este filtro{% endif %}.{% endif %}
-            </td>
-          </tr>
-          {% endfor %}
+          {% include 'operacional/_filas_validacion.html' %}
         </tbody>
       </table>
-    </div>
-    {% if page_obj.paginator.num_pages > 1 %}
-    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 p-3">
-      <span class="small text-muted">Página {{ page_obj.number }} de {{ page_obj.paginator.num_pages }}</span>
-      <div class="btn-group btn-group-sm">
-        {% if page_obj.has_previous %}
-        <a class="btn btn-outline-secondary" data-delco-partial="1" href="?{% if query_string %}{{ query_string }}&{% endif %}page={{ page_obj.previous_page_number }}">Anterior</a>
-        {% endif %}
-        {% if page_obj.has_next %}
-        <a class="btn btn-outline-secondary" data-delco-partial="1" href="?{% if query_string %}{{ query_string }}&{% endif %}page={{ page_obj.next_page_number }}">Siguiente</a>
-        {% endif %}
+      <div id="validacionSentinela" class="text-center text-muted small py-3 {% if not page_obj.has_next %}d-none{% endif %}" data-siguiente="{% if page_obj.has_next %}{{ page_obj.next_page_number }}{% else %}0{% endif %}">
+        <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Cargando más informes…
       </div>
     </div>
-    {% endif %}
     </div>
   </div>
 </div>
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/delco_moreapp_live.js' %}?v=live4"></script>
+<script src="{% static 'js/delco_moreapp_live.js' %}?v=live5"></script>
 <script>
 (function () {
   var root = document.getElementById('js-validacion-live');
@@ -279,14 +230,124 @@
   var hayFiltros = root && root.getAttribute('data-hay-filtros') === '1';
   var cola = (root && root.getAttribute('data-cola')) || '';
   var ordenAntiguos = root && root.getAttribute('data-orden') === 'antiguos';
-  var pagina = Number(root && root.getAttribute('data-pagina')) || 1;
-  var hayPaginaSiguiente = root && root.getAttribute('data-hay-siguiente') === '1';
   var basePorValidar = Number({{ contadores.por_validar|default:0 }}) || 0;
   var inFlight = false;
   var syncingWatch = null;
   var live = null;
   var csrf = (document.querySelector('#js-traer-ahora-form input[name=csrfmiddlewaretoken]') || {}).value || '';
-  var nextPath = window.location.pathname + window.location.search;
+
+  // ---------- Buscador y scroll ----------
+  var caja = document.getElementById('validacionScroll');
+  var cuerpo = document.getElementById('js-tbody-validacion');
+  var sentinela = document.getElementById('validacionSentinela');
+  var buscador = document.getElementById('validacionBuscar');
+  var buscando = document.getElementById('validacionBuscando');
+  var textoCargando = sentinela.innerHTML;
+  var siguiente = parseInt(sentinela.getAttribute('data-siguiente'), 10) || 0;
+  var cargando = false;
+  var busquedaEnCurso = null;
+  var esperaBusqueda = null;
+  var version = 0;
+
+  function sentinelaCerca() {
+    return sentinela.getBoundingClientRect().top < caja.getBoundingClientRect().bottom + 200;
+  }
+
+  function pedirFilas(pagina, signal) {
+    var params = new URLSearchParams(window.location.search);
+    params.set('page', String(pagina));
+    params.set('parcial', 'filas');
+    return fetch(window.location.pathname + '?' + params.toString(), {
+      credentials: 'same-origin', signal: signal, headers: { 'Accept': 'application/json' }
+    }).then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); });
+  }
+
+  function trasFilas(data, proxima) {
+    siguiente = data.has_next ? proxima : 0;
+    sentinela.classList.toggle('d-none', !siguiente);
+    var badge = document.querySelector('[data-moreapp-live="lista_count"]');
+    if (badge) badge.textContent = String(data.total);
+  }
+
+  function cargarMas() {
+    if (cargando || busquedaEnCurso || !siguiente) return;
+    cargando = true;
+    var pedida = version;
+    sentinela.innerHTML = textoCargando;
+    pedirFilas(siguiente).then(function (data) {
+      if (pedida !== version) return;
+      var bloque = document.createElement('tbody');
+      bloque.innerHTML = data.html || '';
+      // Un informe que llegó en vivo corre las filas: no repetir las que ya están.
+      Array.prototype.slice.call(bloque.querySelectorAll('tr[data-moreapp-id]')).forEach(function (tr) {
+        if (!cuerpo.querySelector('tr[data-moreapp-id="' + tr.getAttribute('data-moreapp-id') + '"]')) cuerpo.appendChild(tr);
+      });
+      trasFilas(data, siguiente + 1);
+    }).catch(function () {
+      if (pedida !== version) return;
+      sentinela.innerHTML = 'No se pudieron cargar más informes. ' +
+        '<button type="button" class="btn btn-link btn-sm p-0 align-baseline">Reintentar</button>';
+      sentinela.querySelector('button').addEventListener('click', cargarMas);
+    }).then(function () {
+      cargando = false;
+      if (siguiente && !sentinela.querySelector('button') && sentinelaCerca()) cargarMas();
+    });
+  }
+
+  function buscarAhora() {
+    var texto = buscador.value.trim();
+    var params = new URLSearchParams(window.location.search);
+    if ((params.get('q') || '') === texto) return;
+    if (texto) params.set('q', texto); else params.delete('q');
+    params.delete('page');
+    var consulta = params.toString();
+    history.replaceState(history.state, '', window.location.pathname + (consulta ? '?' + consulta : ''));
+    version += 1;
+    if (busquedaEnCurso) busquedaEnCurso.abort();
+    var control = new AbortController();
+    busquedaEnCurso = control;
+    buscando.classList.remove('d-none');
+    pedirFilas(1, control.signal).then(function (data) {
+      if (busquedaEnCurso !== control) return;
+      cuerpo.innerHTML = data.html || '';
+      caja.scrollTop = 0;
+      sentinela.innerHTML = textoCargando;
+      trasFilas(data, 2);
+    }).catch(function (err) {
+      if (err && err.name === 'AbortError') return;
+      showToast('No se pudo buscar. Revisa tu conexión e intenta de nuevo.');
+    }).then(function () {
+      if (busquedaEnCurso !== control) return;
+      busquedaEnCurso = null;
+      buscando.classList.add('d-none');
+      if (siguiente && sentinelaCerca()) cargarMas();
+    });
+  }
+
+  buscador.addEventListener('input', function () {
+    window.clearTimeout(esperaBusqueda);
+    esperaBusqueda = window.setTimeout(buscarAhora, 300);
+  });
+  buscador.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Enter') { ev.preventDefault(); window.clearTimeout(esperaBusqueda); buscarAhora(); }
+  });
+
+  // Los enlaces de los filtros se dibujaron antes de escribir: les pone el texto actual.
+  root.querySelector('.js-filtro-activos').addEventListener('click', function (ev) {
+    var enlace = ev.target.closest && ev.target.closest('a[href]');
+    if (!enlace) return;
+    var destino = new URL(enlace.href, window.location.href);
+    var texto = buscador.value.trim();
+    if (texto) destino.searchParams.set('q', texto); else destino.searchParams.delete('q');
+    enlace.href = destino.toString();
+  }, true);
+
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(function (entradas) {
+      if (entradas.some(function (e) { return e.isIntersecting; })) cargarMas();
+    }, { root: caja, rootMargin: '200px' }).observe(sentinela);
+  }
+
   // #region agent log
   fetch('http://127.0.0.1:7785/ingest/b2be8870-b714-4f64-afb2-733d081ee38c',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'7618a8'},body:JSON.stringify({sessionId:'7618a8',hypothesisId:'H1',location:'validacion_moreapp.html:boot',message:'validacion live boot',data:{hasRoot:!!root,hasLiveLib:!!window.DelcoMoreAppLive,updatesUrl:updatesUrl||''},timestamp:Date.now(),runId:'post-fix'})}).catch(function(){});
   // #endregion
@@ -347,18 +408,17 @@
   }
 
   function insertarOrdenado(tbody, item) {
-    var html = window.DelcoMoreAppLive.filaHtml(item, nextPath);
+    var html = window.DelcoMoreAppLive.filaHtml(item, window.location.pathname + window.location.search);
     var ms = item.fecha_envio ? Date.parse(item.fecha_envio) : NaN;
     var envio = isNaN(ms) ? null : ms / 1000;
     var filas = tbody.querySelectorAll('tr[data-moreapp-id]');
     for (var i = 0; i < filas.length; i++) {
       if (vaAntes(envio, envioDeFila(filas[i]))) {
-        if (i === 0 && pagina > 1) return false;
         filas[i].insertAdjacentHTML('beforebegin', html);
         return true;
       }
     }
-    if (hayPaginaSiguiente) return false;
+    if (siguiente) return false;
     tbody.insertAdjacentHTML('beforeend', html);
     return true;
   }
@@ -366,7 +426,7 @@
   function insertarNuevos(nuevos) {
     var tbody = document.getElementById('js-tbody-validacion');
     if (!tbody || !nuevos || !nuevos.length) return { nuevos: 0, visibles: 0 };
-    if (hayFiltros || cola === 'validados' || cola === 'historicos') return { nuevos: 0, visibles: 0 };
+    if (hayFiltros || buscador.value.trim() || cola === 'validados' || cola === 'historicos') return { nuevos: 0, visibles: 0 };
     var total = 0;
     var visibles = 0;
     for (var i = 0; i < nuevos.length; i++) {
@@ -412,10 +472,10 @@
     if (r.nuevos > 0) {
       var msg = r.nuevos === 1 ? '1 informe nuevo' : (r.nuevos + ' informes nuevos');
       if (r.visibles < r.nuevos) {
-        msg += ' (' + (r.nuevos - r.visibles) + ' en otra página según su hora de envío)';
+        msg += ' (' + (r.nuevos - r.visibles) + ' más abajo según su hora de envío)';
       }
       showToast(msg);
-    } else if (hayFiltros && data.nuevos && data.nuevos.length) {
+    } else if ((hayFiltros || buscador.value.trim()) && data.nuevos && data.nuevos.length) {
       showToast(data.nuevos.length + ' informe(s) nuevo(s). Quita filtros o recarga para verlos en la lista.');
     }
   }
@@ -511,6 +571,8 @@
 
   window.__delcoPageCleanup = window.__delcoPageCleanup || [];
   window.__delcoPageCleanup.push(function () {
+    window.clearTimeout(esperaBusqueda);
+    if (busquedaEnCurso) busquedaEnCurso.abort();
     if (syncingWatch) window.clearInterval(syncingWatch);
     if (live && live.stop) live.stop();
     if (window.__delcoValidacionLive === live) window.__delcoValidacionLive = null;

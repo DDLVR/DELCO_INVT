@@ -1,0 +1,200 @@
+{# Tutorial animado de cómo llenar la planilla. Las columnas vienen de tutorial_importacion_inventario(). #}
+<section class="delco-import-section delco-tuto" id="tutorialImportacion">
+    <div class="d-flex justify-content-between align-items-center gap-2">
+        <div class="delco-import-section-label mb-0"><i class="bi bi-play-circle me-1" aria-hidden="true"></i>Cómo llenar la planilla</div>
+        <button type="button" class="btn btn-link btn-sm p-0" id="tutoAlternar" aria-expanded="true" aria-controls="tutoContenido">Ocultar tutorial</button>
+    </div>
+    <div id="tutoContenido" class="mt-2">
+        <div class="delco-tuto-mensaje" id="tutoMensaje">
+            <span class="delco-tuto-etiqueta" id="tutoEtiqueta"></span>
+            <strong id="tutoTitulo"></strong>
+            <span id="tutoTexto"></span>
+        </div>
+        <div class="delco-tuto-hoja" id="tutoHoja" tabindex="0" role="region" aria-label="Planilla de ejemplo">
+            <table class="delco-tuto-tabla" id="tutoTabla"></table>
+        </div>
+        <div class="delco-tuto-avance" aria-hidden="true"><span id="tutoAvance"></span></div>
+        <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="tutoAnterior" aria-label="Paso anterior"><i class="bi bi-chevron-left" aria-hidden="true"></i></button>
+            <button type="button" class="btn btn-sm btn-primary" id="tutoPausa"></button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="tutoSiguiente" aria-label="Paso siguiente"><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+            <span class="small text-muted" id="tutoContador"></span>
+            <a class="btn btn-sm btn-success ms-auto" href="{% url 'inventario_plantilla' %}?tipo={{ tipo }}"><i class="bi bi-download me-1" aria-hidden="true"></i>Descargar planilla vacía</a>
+        </div>
+    </div>
+</section>
+{{ tutorial_importacion|json_script:"tutorialImportacionDatos" }}
+<script>
+(function () {
+    const datos = JSON.parse(document.getElementById('tutorialImportacionDatos').textContent);
+    const $ = function (id) { return document.getElementById(id); };
+    const modal = $('modalImportar');
+    const hoja = $('tutoHoja');
+    const tabla = $('tutoTabla');
+    const contenido = $('tutoContenido');
+    const CLAVE_OCULTO = 'delco_tutorial_importar_oculto';
+    const columnas = datos.columnas;
+    const indiceClave = columnas.findIndex(function (c) { return c.titulo === datos.clave; });
+    const FILAS = 3;
+
+    function letra(i) { return String.fromCharCode(65 + i); }
+
+    // Los datos que no se repiten (serie, IMEI...) cambian el último dígito en cada fila.
+    function ejemplo(col, fila) {
+        return col.unica ? col.ejemplo.replace(/\d$/, function (d) { return String(Number(d) + fila); }) : col.ejemplo;
+    }
+
+    const pasos = [{
+        etiqueta: 'Títulos', titulo: 'La fila 1 trae los títulos.',
+        texto: 'Descarga la planilla vacía y no los cambies. Verde es obligatorio; amarillo puede ir vacío.',
+        llenas: 0, filas: 1, ms: 5000
+    }];
+    columnas.forEach(function (col, i) {
+        pasos.push({
+            etiqueta: col.obligatoria ? 'Obligatorio' : 'Puede ir vacío', tono: col.obligatoria ? 'req' : 'comp',
+            titulo: 'Columna ' + letra(i) + ' · ' + col.titulo.replace(/:$/, '') + ':', texto: col.ayuda,
+            llenas: i + 1, filas: 1, col: i, fila: 0, ms: 3200
+        });
+    });
+    pasos.push({
+        etiqueta: 'Más equipos', titulo: 'Una fila por equipo.',
+        texto: 'Sigue hacia abajo sin dejar filas en blanco. Si no tienes un dato amarillo, déjalo vacío.',
+        llenas: columnas.length, filas: 2, fila: 1, col: 0, ms: 5000
+    }, {
+        etiqueta: 'Así no', tono: 'mal', titulo: 'Falta ' + datos.clave + '.',
+        texto: 'Sin ese dato, la fila no se carga.',
+        llenas: columnas.length, filas: 3, fila: 2, col: indiceClave, error: true, ms: 4500
+    }, {
+        etiqueta: 'Así sí', tono: 'req', titulo: 'Fila corregida.',
+        texto: 'Cada equipo tiene su propio ' + (datos.clave === 'IMEI' ? 'IMEI' : 'número de serie') + ', sin repetir.',
+        llenas: columnas.length, filas: 3, fila: 2, col: indiceClave, ms: 4500
+    }, {
+        etiqueta: 'Listo', tono: 'req', titulo: 'Guarda el Excel y súbelo aquí abajo.',
+        texto: 'Aprieta "Revisar archivo": verás una vista previa antes de guardar.',
+        llenas: columnas.length, filas: 3, ms: 6000
+    });
+
+    let actual = 0;
+    let andando = false;
+    let reloj = null;
+
+    function crear(etiqueta, clase, texto) {
+        const el = document.createElement(etiqueta);
+        if (clase) el.className = clase;
+        if (texto) el.textContent = texto;
+        return el;
+    }
+
+    // Arma la hoja una sola vez; cada paso solo cambia textos y clases.
+    const celdas = [];
+    const titulos = [];
+    (function armar() {
+        const cabeza = tabla.createTHead();
+        const letras = cabeza.insertRow();
+        letras.className = 'delco-tuto-letras';
+        letras.appendChild(crear('td', 'delco-tuto-num'));
+        const fila1 = cabeza.insertRow();
+        fila1.appendChild(crear('td', 'delco-tuto-num', '1'));
+        columnas.forEach(function (col, i) {
+            letras.appendChild(crear('td', '', letra(i)));
+            const th = crear('th', col.obligatoria ? 'is-req' : 'is-comp', col.titulo);
+            th.scope = 'col';
+            fila1.appendChild(th);
+            titulos.push(th);
+        });
+        const cuerpo = tabla.createTBody();
+        for (let f = 0; f < FILAS; f++) {
+            const tr = cuerpo.insertRow();
+            tr.appendChild(crear('td', 'delco-tuto-num', String(f + 2)));
+            celdas.push(columnas.map(function () { return tr.appendChild(crear('td')); }));
+        }
+    })();
+
+    function valorEn(paso, f, i) {
+        if (f >= paso.filas) return '';
+        if (f === 0) return i < paso.llenas ? ejemplo(columnas[i], 0) : '';
+        if (!columnas[i].obligatoria) return '';
+        if (paso.error && f === paso.fila && i === paso.col) return '';
+        return ejemplo(columnas[i], f);
+    }
+
+    function mostrar(indice) {
+        actual = (indice + pasos.length) % pasos.length;
+        const paso = pasos[actual];
+        celdas.forEach(function (fila, f) {
+            fila.forEach(function (td, i) {
+                const activa = paso.fila === f && (paso.col === i || (paso.filas === 2 && columnas[i].obligatoria));
+                td.textContent = '';
+                td.className = activa ? (paso.error ? 'is-mal' : 'is-activa') : '';
+                const valor = valorEn(paso, f, i);
+                if (valor) td.appendChild(crear('span', activa ? 'delco-tuto-escribe' : '', valor));
+                else if (activa && paso.error) td.textContent = 'vacío';
+            });
+        });
+        titulos.forEach(function (th, i) { th.classList.toggle('is-activa', paso.fila === 0 && paso.col === i); });
+        $('tutoEtiqueta').textContent = paso.etiqueta;
+        $('tutoEtiqueta').className = 'delco-tuto-etiqueta' + (paso.tono ? ' is-' + paso.tono : '');
+        $('tutoTitulo').textContent = paso.titulo;
+        $('tutoTexto').textContent = paso.texto;
+        $('tutoContador').textContent = 'Paso ' + (actual + 1) + ' de ' + pasos.length;
+        $('tutoAvance').style.width = ((actual + 1) / pasos.length * 100) + '%';
+
+        // Mueve solo la hoja, nunca la ventana.
+        const th = paso.col === undefined ? null : titulos[paso.col];
+        hoja.scrollTo({
+            left: th ? th.offsetLeft - (hoja.clientWidth - th.offsetWidth) / 2 : 0,
+            behavior: sinMovimiento() ? 'auto' : 'smooth'
+        });
+    }
+
+    function sinMovimiento() {
+        return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    }
+
+    function programar() {
+        clearTimeout(reloj);
+        if (andando) reloj = setTimeout(function () { mostrar(actual + 1); programar(); }, pasos[actual].ms);
+    }
+
+    function andar(si) {
+        andando = si;
+        $('tutoPausa').innerHTML = si
+            ? '<i class="bi bi-pause-fill me-1" aria-hidden="true"></i>Pausar'
+            : '<i class="bi bi-play-fill me-1" aria-hidden="true"></i>Reproducir';
+        // Con la animación andando, un lector de pantalla no debe leer cada paso.
+        $('tutoMensaje').setAttribute('aria-live', si ? 'off' : 'polite');
+        programar();
+    }
+
+    function visible(si) {
+        contenido.classList.toggle('d-none', !si);
+        $('tutoAlternar').textContent = si ? 'Ocultar tutorial' : 'Ver tutorial';
+        $('tutoAlternar').setAttribute('aria-expanded', String(si));
+        if (si) mostrar(0);
+        andar(si && !sinMovimiento());
+    }
+
+    function estaOculto() {
+        try { return localStorage.getItem(CLAVE_OCULTO) === '1'; } catch (e) { return false; }
+    }
+
+    $('tutoAlternar').addEventListener('click', function () {
+        const mostrarlo = contenido.classList.contains('d-none');
+        try { localStorage.setItem(CLAVE_OCULTO, mostrarlo ? '0' : '1'); } catch (e) { /* sin almacenamiento */ }
+        visible(mostrarlo);
+    });
+    $('tutoPausa').addEventListener('click', function () { andar(!andando); });
+    $('tutoAnterior').addEventListener('click', function () { andar(false); mostrar(actual - 1); });
+    $('tutoSiguiente').addEventListener('click', function () { andar(false); mostrar(actual + 1); });
+
+    modal.addEventListener('shown.bs.modal', function () { visible(!estaOculto()); });
+    modal.addEventListener('hidden.bs.modal', function () { andar(false); });
+    // Al elegir archivo se pliega para dejar espacio a la vista previa; no cambia la preferencia guardada.
+    modal.addEventListener('change', function (ev) {
+        if (ev.target.id === 'archivoImportar' && ev.target.files.length) visible(false);
+    });
+
+    mostrar(0);
+    andar(false);
+})();
+</script>

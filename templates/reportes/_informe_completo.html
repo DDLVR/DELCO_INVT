@@ -1,0 +1,31 @@
+<details class="card shadow-sm mb-4 delco-panel-card" id="informe-completo">
+  <summary class="card-header delco-card-header-muted py-2 delco-informe-completo-titulo">
+    <span><i class="bi bi-card-list"></i> Ver toda la información</span>
+    <i class="bi bi-chevron-down delco-informe-completo-chevron" aria-hidden="true"></i>
+  </summary>
+  <div class="card-body">
+    <dl class="row small mb-3">
+      <dt class="col-sm-5 col-lg-3">Número</dt>
+      <dd class="col-sm-7 col-lg-9">{{ registro.numero_correlativo|default:"—" }}</dd>
+      <dt class="col-sm-5 col-lg-3">Llegó a MoreApp</dt>
+      <dd class="col-sm-7 col-lg-9">{{ registro.fecha_envio|date:"d/m/Y H:i"|default:"—" }}</dd>
+      <dt class="col-sm-5 col-lg-3">Procesado</dt>
+      <dd class="col-sm-7 col-lg-9">{{ registro.fecha_procesamiento|date:"d/m/Y H:i"|default:"—" }}</dd>
+      {% if registro.ruta_carpeta %}
+      <dt class="col-sm-5 col-lg-3">Origen de los archivos</dt>
+      <dd class="col-sm-7 col-lg-9 text-break">{{ registro.ruta_carpeta }}</dd>
+      {% endif %}
+    </dl>
+
+    <h3 class="h6">Preguntas sin rellenar ({{ sin_rellenar|length }})</h3>
+    <p class="small text-muted">{{ sin_rellenar|join:" · "|default:"Todas las preguntas que llegaron tienen respuesta." }}</p>
+
+    <h3 class="h6">Todas las respuestas, tal como llegaron</h3>
+    {% include "integraciones/_moreapp_respuestas.html" with campos=respuestas_formulario %}
+
+    <details class="mt-3">
+      <summary class="small text-muted">Datos técnicos del envío</summary>
+      <pre class="mb-0 mt-2 p-3 bg-dark text-success rounded" style="max-height:400px;overflow-y:auto;font-size:0.75rem">{{ registro.datos_recibidos|pprint }}</pre>
+    </details>
+  </div>
+</details>

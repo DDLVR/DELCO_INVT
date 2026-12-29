@@ -54,16 +54,13 @@ def _parse_after_id(raw: Any) -> int:
 
 def _serializar_fila(reg) -> Dict[str, Any]:
     from web.validacion_informes import fecha_envio_moreapp
-    from integraciones.reader import cliente_codigo_desde_informe
+    from integraciones.reader import cliente_visible_desde_informe
+    from web.informe_revision import texto_para_lista
 
     datos = reg.datos_procesados if isinstance(reg.datos_procesados, dict) else {}
     envio = fecha_envio_moreapp(reg)
-    codigo = ''
-    try:
-        codigo = cliente_codigo_desde_informe(reg) or ''
-    except Exception:
-        codigo = str(datos.get('cliente_codigo') or '')
-    cliente = str(datos.get('cliente_nombre') or codigo or '')
+    codigo, nombre = cliente_visible_desde_informe(reg)
+    cliente = nombre or codigo
     tecnico = str(datos.get('tecnico_responsable') or '')
     if not tecnico:
         info = (reg.datos_recibidos or {}).get('info') if isinstance(reg.datos_recibidos, dict) else {}
@@ -87,7 +84,7 @@ def _serializar_fila(reg) -> Dict[str, Any]:
         'fecha_recepcion': (
             reg.fecha_recepcion.isoformat() if reg.fecha_recepcion else ''
         ),
-        'alerta_preview': (reg.descripcion_alerta or '')[:180],
+        'alerta_preview': texto_para_lista(reg),
         'detalle_url': '/reportes/moreapp/%s/' % reg.pk,
     }
 
@@ -137,6 +134,26 @@ def _ultimo_registro_rapido() -> Optional[Dict[str, Any]]:
     }
 
 
+def _ids_historicos_en_cache() -> list:
+    """Abiertos que llegaron ya antiguos. Se recalcula solo cuando cambia la cola."""
+    from django.core.cache import cache
+    from django.db.models import Max
+    from ordenes_trabajo.models import IntegracionMoreApp
+    from web.validacion_informes import ids_historicos_tardios
+
+    abiertos = IntegracionMoreApp.objects.filter(
+        eliminado=False, estado_revision__in=ESTADOS_ABIERTOS,
+    )
+    marca = abiertos.aggregate(total=Count('id'), ultimo=Max('id'), llegada=Max('fecha_recepcion'))
+    llegada = int(marca['llegada'].timestamp()) if marca['llegada'] else 0
+    clave = 'moreapp_historicos:%s:%s:%s' % (marca['total'], marca['ultimo'] or 0, llegada)
+    ids = cache.get(clave)
+    if ids is None:
+        ids = ids_historicos_tardios(abiertos)
+        cache.set(clave, ids, 600)
+    return ids
+
+
 def _contadores_livianos(usuario) -> Dict[str, int]:
     from ordenes_trabajo.models import IntegracionMoreApp
     from web.validacion_asignacion import filtrar_informes_por_validacion
@@ -147,6 +164,10 @@ def _contadores_livianos(usuario) -> Dict[str, int]:
         estado_revision__in=ESTADOS_ABIERTOS,
     )
     qs = filtrar_informes_por_validacion(qs, usuario)
+    # Igual que al cargar la página: los históricos van en su propia cola.
+    historicos = _ids_historicos_en_cache()
+    if historicos:
+        qs = qs.exclude(pk__in=historicos)
     agg = qs.aggregate(
         PENDIENTE=Count('id', filter=Q(estado_revision='PENDIENTE')),
         CON_ADVERTENCIA=Count('id', filter=Q(estado_revision='CON_ADVERTENCIA')),

@@ -40,20 +40,20 @@
       : '<span class="text-muted">Sin cliente</span>';
     var alerta = item.alerta_preview
       ? esc(item.alerta_preview)
-      : '<span class="text-muted">Listo para validar</span>';
+      : '<span class="text-muted">Sin advertencias</span>';
     return (
       '<tr data-moreapp-id="' + esc(item.id) + '" data-envio="' + esc(envioSegundos(item)) + '" class="delco-moreapp-live-new">' +
         '<td class="delco-cell-wrap">' +
-          '<a href="' + href + '" class="fw-bold text-decoration-none">' + esc(item.formulario || 'Informe') + '</a>' +
+          '<a href="' + href + '" class="fw-bold text-decoration-none js-abrir-informe">' + esc(item.formulario || 'Informe') + '</a>' +
           '<div class="small text-muted">#' + esc(correlativo) + '</div>' +
         '</td>' +
         '<td class="small delco-cell-wrap">' + cliente + '</td>' +
         '<td class="small d-none d-md-table-cell">' + esc(item.tecnico || '—') + '</td>' +
         '<td class="small text-nowrap">' + esc(item.fecha_envio_texto || '—') + '</td>' +
-        '<td>' + badgeHtml(item.estado_revision, item.estado_revision_label) + '</td>' +
-        '<td class="small d-none d-md-table-cell delco-cell-wrap">' + alerta + '</td>' +
+        '<td class="js-estado-cell">' + badgeHtml(item.estado_revision, item.estado_revision_label) + '</td>' +
+        '<td class="small d-none d-md-table-cell delco-cell-wrap js-alerta-cell">' + alerta + '</td>' +
         '<td class="text-end text-nowrap">' +
-          '<a href="' + href + '" class="btn btn-sm btn-outline-primary">Abrir informe</a>' +
+          '<a href="' + href + '" class="btn btn-sm btn-outline-primary js-abrir-informe">Abrir informe</a>' +
         '</td>' +
       '</tr>'
     );

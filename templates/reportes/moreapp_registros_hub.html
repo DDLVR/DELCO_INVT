@@ -62,6 +62,8 @@
     </div>
   </div>
 
+  {% include 'partials/_busqueda_rapida.html' with param='query' valor=query placeholder='Buscar formulario…' %}
+
   {% if not formularios %}
   <div class="delco-catalogo-empty">
     <i class="bi bi-inboxes"></i>

@@ -9,13 +9,13 @@ from .views import (
     cliente_marcar_stb_actualizado_view,
     cliente_derivar_disciplina_view,
     clientes_eliminar_masivo_view, clientes_modificar_masivo_view,
-    registro_errores_view, importacion_errores_view, importacion_corregir_fila_view,
+    registro_errores_view, importacion_errores_view, importacion_errores_excel_view, importacion_corregir_fila_view,
     movimientos_list_view, movimientos_detalle_view, movimientos_historial_equipo_view, movimientos_importar_moreapp_webhook,
     reportes_moreapp_list, reportes_moreapp_detalle, reportes_moreapp_sincronizar, reportes_moreapp_eliminar,
     reportes_moreapp_eliminar_masivo,
     pendientes_operativos_view, validacion_moreapp_view, validacion_moreapp_descargar_view,
     validacion_moreapp_sync_view, validacion_moreapp_updates_view,
-    moreapp_marcar_revision_view, moreapp_reprocesar_view,
+    moreapp_marcar_revision_view, moreapp_reprocesar_view, moreapp_corregir_view,
     auditoria_list_view,
     api_buscar_medidores, api_buscar_clientes, api_buscar_tecnicos, api_obtener_medidor,
 )
@@ -121,6 +121,7 @@ urlpatterns = [
     # Importaciones y errores
     path('registro-errores/', registro_errores_view, name='registro_errores'),
     path('importaciones/<int:pk>/errores/', importacion_errores_view, name='importacion_errores'),
+    path('importaciones/<int:pk>/errores/excel/', importacion_errores_excel_view, name='importacion_errores_excel'),
     path('importaciones/<int:importacion_id>/corregir/<int:error_id>/', importacion_corregir_fila_view, name='importacion_corregir_fila'),
 
     # Usuarios (internos: solo ADMIN; MoreApp en vivo: cuentas, Técnicos y Certelec Técnicos)
@@ -240,6 +241,7 @@ urlpatterns = [
     path('catalogos/diagnostico/<int:pk>/desactivar/', catalogo_diagnostico_desactivar_view, name='catalogo_diagnostico_desactivar'),
     path('operacional/moreapp/<int:pk>/marcar-revision/', moreapp_marcar_revision_view, name='moreapp_marcar_revision'),
     path('reportes/moreapp/<int:pk>/reprocesar/', moreapp_reprocesar_view, name='moreapp_reprocesar'),
+    path('reportes/moreapp/<int:pk>/corregir/', moreapp_corregir_view, name='moreapp_corregir'),
 
     # API Webhook MoreApp (tiempo real - sin autenticación Django)
     path('api/moreapp-webhook/', movimientos_importar_moreapp_webhook, name='movimientos_webhook_moreapp'),

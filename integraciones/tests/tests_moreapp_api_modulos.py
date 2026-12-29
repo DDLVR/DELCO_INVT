@@ -261,6 +261,27 @@ class MoreAppApiModulosTests(TestCase):
         self.assertTrue(by_key['fachada']['files'][0]['is_image'])
         self.assertIn('Santiago', by_key['location']['text'])
 
+    def test_foto_sin_la_palabra_foto_en_el_nombre_se_ve_como_foto(self):
+        from integraciones.moreapp_respuestas import respuestas_desde_data
+
+        ref = 'gridfs://registrationFiles/7f555c8d-6a67-439c-ad41-da32206657b9'
+        fotos = ('telemetriaEncontrada', 'numeroDeModemDejado', 'condicionDeTelemetriaDejado')
+        campos = respuestas_desde_data({clave: ref for clave in fotos + ('file', 'displayOT1')})
+        es_foto = {campo['key']: bool(campo['files'][0]['is_image']) for campo in campos}
+        self.assertEqual(es_foto, dict({clave: True for clave in fotos}, file=False, displayOT1=False))
+
+    def test_busqueda_de_registro_encuentra_un_dato_escrito(self):
+        from integraciones.moreapp_registros_views import _item_matches_filtros
+
+        item = {
+            'id': 'abc',
+            'info': {'userName': 'Juan Perez'},
+            'data': {'lecturaMedidor': '228055', 'observacion': 'Sin novedad'},
+        }
+        self.assertTrue(_item_matches_filtros(item, '', '', busqueda='228055'))
+        self.assertTrue(_item_matches_filtros(item, '', '', busqueda='juan'))
+        self.assertFalse(_item_matches_filtros(item, '', '', busqueda='999999'))
+
     def test_lectura_txt_no_se_trata_como_foto(self):
         from integraciones.moreapp_respuestas import respuestas_desde_data, sniff_archivo
 
@@ -1168,6 +1189,10 @@ class MoreAppApiModulosTests(TestCase):
         resp = self.client.get(reverse('usuarios_list'))
         self.assertEqual(resp.status_code, 200)
         body = resp.content.decode('utf-8')
+        self.assertIn('data-delco-busqueda', body)
+        filtrado = self.client.get(reverse('usuarios_list'), {'q': 'admin_api'})
+        self.assertContains(filtrado, 'admin_api')
+        self.assertNotContains(filtrado, 'tec_api')
         configuracion = body.split('data-nav-group="configuracion"', 1)[1]
         self.assertIn('Usuarios internos', configuracion)
         self.assertIn('Cuentas MoreApp', configuracion)

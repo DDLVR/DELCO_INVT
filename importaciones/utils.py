@@ -175,6 +175,7 @@ _ETIQUETAS_EXPORT_COMPLETO = {
     'serie': 'Serie',
     'imei': 'IMEI',
     'marca': 'Marca',
+    'sku': 'SKU',
     'modelo': 'Modelo',
     'caja': 'Caja',
     'bodega': 'Bodega',
@@ -183,6 +184,7 @@ _ETIQUETAS_EXPORT_COMPLETO = {
     'tipo_medidor_display': 'Tipo medidor (texto)',
     'fecha_recepcion': 'Fecha recepción',
     'fecha_entrega': 'Fecha entrega',
+    'fecha_instalacion': 'Fecha instalación',
     'fecha_creacion': 'Fecha creación',
     'fecha_actualizacion': 'Fecha actualización',
     'fecha_eliminacion': 'Fecha eliminación',
@@ -584,19 +586,103 @@ def _normalizar_direccion_ip(valor) -> str:
     return texto
 
 
-def importar_equipos_excel(archivo, usuario, tipo_equipo='MEDIDORES'):
+MAX_ERRORES_DETALLE = 2000
+MAX_EJEMPLOS_PREVIEW = 15
+
+# Columnas verdes de Formatos.xlsx: (título en la planilla, alias de encabezado aceptados).
+COLUMNAS_OBLIGATORIAS_EQUIPOS = {
+    'MEDIDORES': [
+        ('SKU', ('sku',)),
+        ('MARCA', ('marca',)),
+        ('Serie', ('serie', 'medidor')),
+        ('MODULO', ('modulo',)),
+    ],
+    'SIM': [
+        ('IMEI', ('imei', 'icc', 'iccid')),
+        ('OPERADOR', ('operador',)),
+        ('ABONADO', ('abonado', 'msisdn', 'telefono')),
+        ('DIRECCIÓN IP', ('direccion_ip', 'ip')),
+        ('APN', ('apn',)),
+    ],
+    'MODEMS': [
+        ('MARCA', ('marca',)),
+        ('MODELO', ('modelo',)),
+        ('IMEI', ('imei',)),
+        ('SERIE', ('serie',)),
+    ],
+}
+
+_VALORES_VACIOS_EXCEL = {'', '#N/A', 'N/A', 'NONE', 'NULL'}
+
+
+def _celda_vacia(valor) -> bool:
+    return _as_text_id(valor).upper() in _VALORES_VACIOS_EXCEL
+
+
+def _parse_si_no(valor):
+    """Sí/No del Excel a bool; None si no se reconoce."""
+    if isinstance(valor, bool):
+        return valor
+    if isinstance(valor, (int, float)) and valor in (0, 1):
+        return bool(valor)
+    texto = _as_text_id(valor).lower()
+    if texto in {'si', 'sí', 's', 'yes', 'true', '1'}:
+        return True
+    if texto in {'no', 'n', 'false', '0'}:
+        return False
+    return None
+
+
+CLAVE_EQUIPO = {'MEDIDORES': 'Serie', 'SIM': 'IMEI', 'MODEMS': 'SERIE'}
+# Nombre legible de cada columna en las advertencias que lee el administrativo en "Por verificar".
+ETIQUETA_AVISO = {
+    'SKU': 'SKU', 'MARCA': 'Marca', 'MODULO': 'Módulo', 'MODELO': 'Modelo', 'IMEI': 'IMEI', 'SERIE': 'Serie',
+    'OPERADOR': 'Operador', 'ABONADO': 'Abonado', 'DIRECCIÓN IP': 'Dirección IP', 'APN': 'APN',
+}
+
+
+class ErrorFilaImportacion(ValueError):
+    """Fila que no se puede importar; ``campos`` indica las celdas a corregir."""
+
+    def __init__(self, motivo, campos=()):
+        super().__init__(motivo)
+        self.campos = list(campos)
+
+
+def importar_equipos_excel(archivo, usuario, tipo_equipo='MEDIDORES', *, simular=False, correcciones=None):
+    """Importa equipos; con ``simular=True`` procesa todo y revierte (vista previa).
+
+    ``correcciones``: {fila: {índice_columna: valor}} editadas en la vista previa.
+    """
+    if not simular:
+        return _importar_equipos_excel(archivo, usuario, tipo_equipo, correcciones)
+    with transaction.atomic():
+        importacion = _importar_equipos_excel(archivo, usuario, tipo_equipo, correcciones)
+        transaction.set_rollback(True)
+    importacion.simulada = True
+    return importacion
+
+
+def _importar_equipos_excel(archivo, usuario, tipo_equipo='MEDIDORES', correcciones=None):
     """
     Importa equipos (Medidores, SIM, Módems) desde archivo Excel.
 
     - Elige la hoja correcta (no pivotes).
     - Mapea columnas por encabezado.
-    - Si el equipo ya existe (serie/IMEI), ACTUALIZA en vez de duplicar.
+    - Incremental: equipo nuevo se crea; existente solo se guarda si cambió algún
+      dato; sin cambios no se toca ni genera movimiento.
+    - Ubicación y estado por defecto solo aplican a equipos nuevos (no devuelve
+      a bodega un equipo instalado al re-subir el mismo archivo).
+    - Columnas obligatorias según Formatos.xlsx (COLUMNAS_OBLIGATORIAS_EQUIPOS);
+      un complementario vacío no borra el dato ya guardado.
+    - Solo falta de Serie/IMEI impide importar la fila. Dato obligatorio faltante,
+      formato inválido o cliente inexistente: se importa y queda en
+      ``advertencia_importacion`` hasta que el administrativo lo apruebe.
     """
-    def error_columna(columna, mensaje, valor=None):
-        base = f'Columna "{columna}": {mensaje}'
-        if valor is not None and str(valor).strip() != '':
-            return f'{base}. Valor recibido: {valor}'
-        return base
+    correcciones = {
+        int(fila): {int(col): valor for col, valor in (cols or {}).items()}
+        for fila, cols in (correcciones or {}).items()
+    }
 
     def fila_a_texto(headers_fila, valores_fila):
         data = {}
@@ -631,37 +717,6 @@ def importar_equipos_excel(archivo, usuario, tipo_equipo='MEDIDORES'):
         except Exception:
             pass
 
-    def obtener_o_crear_cliente(numero, cache_clientes):
-        if numero is None or str(numero).strip() == '':
-            return None
-        num = _as_text_id(numero)
-        if not num or num.upper() in {'#N/A', 'N/A', 'NONE', 'NULL'}:
-            return None
-        if num in cache_clientes:
-            return cache_clientes[num]
-
-        def _get():
-            cliente = Cliente.objects.filter(numero_cliente=num, activo=True).first()
-            if cliente:
-                return cliente
-            inactivo = Cliente.objects.filter(numero_cliente=num, activo=False).first()
-            if inactivo:
-                inactivo.activo = True
-                inactivo.fecha_eliminacion = None
-                inactivo.eliminado_por = None
-                inactivo.save(update_fields=['activo', 'fecha_eliminacion', 'eliminado_por'])
-                return inactivo
-            return Cliente.objects.create(
-                numero_cliente=num,
-                direccion=f'Cliente {num}',
-                comuna='Por definir',
-                activo=True,
-            )
-
-        cliente = _con_reintento_sqlite(_get)
-        cache_clientes[num] = cliente
-        return cliente
-
     importacion = ImportacionExcel.objects.create(
         tipo='EQUIPOS',
         archivo_original=archivo.name if hasattr(archivo, 'name') else 'Upload',
@@ -688,6 +743,91 @@ def importar_equipos_excel(archivo, usuario, tipo_equipo='MEDIDORES'):
             if i is None or i >= len(valores):
                 return None
             return valores[i]
+
+        obligatorias = COLUMNAS_OBLIGATORIAS_EQUIPOS.get(tipo_equipo.upper(), [])
+        columnas_faltantes = [nombre for nombre, aliases in obligatorias if idx_col(*aliases) is None]
+        if columnas_faltantes:
+            raise ValueError(
+                f'Faltan columnas obligatorias en la hoja "{ws.title}": {", ".join(columnas_faltantes)}. '
+                'Descarga la plantilla para ver el formato.'
+            )
+
+        clave_equipo = CLAVE_EQUIPO.get(tipo_equipo.upper())
+        aliases_obligatorias = dict(obligatorias)
+        fila_avisos = []
+
+        def campo(aliases, columna, motivo, valor=None):
+            return {
+                'col': idx_col(*aliases),
+                'columna': columna,
+                'valor': _as_text_id(valor),
+                'motivo': motivo,
+            }
+
+        def avisar(aliases, columna, motivo, valor=None):
+            fila_avisos.append(campo(aliases, ETIQUETA_AVISO.get(columna, columna), motivo, valor))
+
+        def texto_avisos():
+            """Una línea por problema: ``Columna: qué está mal. Qué hacer.``"""
+            return '\n'.join(f'{a["columna"]}: {a["motivo"]}' for a in fila_avisos)
+
+        def datos_obligatorios(valores):
+            """Valores verdes de la fila; None si la fila no trae ninguno (fila de relleno)."""
+            datos = {nombre: get_val(valores, *aliases) for nombre, aliases in obligatorias}
+            vacios = [nombre for nombre, valor in datos.items() if _celda_vacia(valor)]
+            if len(vacios) == len(datos):
+                return None
+            if clave_equipo in vacios:
+                raise ErrorFilaImportacion(
+                    f'Falta {clave_equipo}: sin este dato no se puede identificar el equipo',
+                    [campo(aliases_obligatorias[clave_equipo], clave_equipo, 'obligatorio')],
+                )
+            for nombre in vacios:
+                avisar(aliases_obligatorias[nombre], nombre, 'venía vacío en el Excel. Ingrésalo.')
+            return datos
+
+        def fecha(valores, columna, *aliases):
+            valor = get_val(valores, *aliases)
+            try:
+                return _parse_fecha_flexible(valor, columna)
+            except ValueError:
+                avisar(aliases, columna, f'"{_as_text_id(valor)}" no es una fecha válida. Ingresa la fecha correcta.', valor)
+                return None
+
+        def resolver_cliente(valores):
+            """(cliente, texto): si no existe en Clientes se guarda el número como texto."""
+            raw = get_val(valores, 'cliente')
+            if _celda_vacia(raw):
+                return None, ''
+            num = _as_text_id(raw)
+            if num not in cache_clientes:
+                cliente = Cliente.objects.filter(numero_cliente=num, activo=True).first()
+                if cliente is None:
+                    inactivo = Cliente.objects.filter(numero_cliente=num, activo=False).exists()
+                    cliente = 'INACTIVO' if inactivo else 'NO_EXISTE'
+                cache_clientes[num] = cliente
+            cliente = cache_clientes[num]
+            if cliente == 'INACTIVO':
+                avisar(('cliente',), 'Cliente', f'el cliente {num} está inactivo. Actívalo en Clientes o elige otro.', num)
+                return None, num
+            if cliente == 'NO_EXISTE':
+                avisar(('cliente',), 'Cliente',
+                       f'el número {num} no existe en Clientes. Elige el cliente correcto o créalo en Clientes.', num)
+                return None, num
+            return cliente, ''
+
+        def poner_cliente(defaults, cliente_obj, cliente_texto):
+            if cliente_obj is not None:
+                defaults['cliente'] = cliente_obj
+                defaults['cliente_otro'] = ''
+            elif cliente_texto:
+                defaults['cliente'] = None
+                defaults['cliente_otro'] = cliente_texto
+
+        def poner_si_viene(defaults, key, value):
+            """Celda vacía o columna ausente no borra lo ya cargado."""
+            if value is not None and value != '':
+                defaults[key] = value
 
         bodega = Ubicacion.objects.filter(nombre__icontains='Bodega').first()
         if not bodega:
@@ -717,19 +857,51 @@ def importar_equipos_excel(archivo, usuario, tipo_equipo='MEDIDORES'):
             return obj
 
         avisos_reactivacion = []
+        resultado_filas = {'crear': [], 'actualizar': [], 'sin_cambios': 0}
+        errores_detalle = []
+        advertencias_detalle = []
+        con_advertencia = 0
 
-        def _upsert_equipo(model, lookup_field, lookup_value, defaults):
-            """Actualiza/crea solo equipos activos; revive soft-deleted de forma explícita.
+        def _valor_cambia(obj, key, value):
+            field = obj._meta.get_field(key)
+            if field.is_relation:
+                return getattr(obj, field.attname) != (value.pk if value is not None else None)
+            actual = field.value_from_object(obj)
+            try:
+                nuevo = field.to_python(value)
+            except Exception:
+                nuevo = value
+            if actual in (None, '') and nuevo in (None, ''):
+                return False
+            return actual != nuevo
 
-            Returns: (objeto, creado, reactivado)
+        def _upsert_equipo(model, lookup_field, lookup_value, defaults, solo_al_crear=(), advertencia=''):
+            """Crea, actualiza solo si cambió algo, o revive soft-deleted de forma explícita.
+
+            ``solo_al_crear``: claves de ``defaults`` que no pisan un equipo existente.
+            ``advertencia``: se guarda solo si el equipo se crea o cambia, para no
+            reabrir una advertencia ya aprobada al re-subir el mismo archivo. Si la
+            advertencia sigue pendiente, se refresca su texto.
+            Returns: (objeto, creado, reactivado, campos_cambiados)
             """
             activo = model.objects.filter(**{lookup_field: lookup_value}, eliminado=False).first()
             if activo:
-                for key, value in defaults.items():
-                    setattr(activo, key, value)
-                activo.save()
-                return activo, False, False
+                cambios = [
+                    key for key, value in defaults.items()
+                    if key not in solo_al_crear and _valor_cambia(activo, key, value)
+                ]
+                if cambios:
+                    for key in cambios:
+                        setattr(activo, key, defaults[key])
+                    if advertencia:
+                        activo.advertencia_importacion = advertencia
+                    activo.save()
+                elif advertencia and activo.advertencia_importacion not in ('', advertencia):
+                    model.objects.filter(pk=activo.pk).update(advertencia_importacion=advertencia)
+                return activo, False, False, cambios
 
+            if advertencia:
+                defaults = {**defaults, 'advertencia_importacion': advertencia}
             eliminado = model.objects.filter(**{lookup_field: lookup_value}, eliminado=True).first()
             if eliminado:
                 for key, value in defaults.items():
@@ -740,220 +912,179 @@ def importar_equipos_excel(archivo, usuario, tipo_equipo='MEDIDORES'):
                 if hasattr(eliminado, 'eliminado_por_id'):
                     eliminado.eliminado_por = None
                 eliminado.save()
-                return eliminado, False, True
+                return eliminado, False, True, list(defaults)
 
-            return model.objects.create(**{lookup_field: lookup_value}, **defaults), True, False
+            return model.objects.create(**{lookup_field: lookup_value}, **defaults), True, False, []
+
+        def _registrar_resultado(fila, clave, created, reactivado, cambios):
+            nonlocal creadas, actualizadas, con_advertencia
+            if fila_avisos and (created or reactivado or cambios):
+                con_advertencia += 1
+                if len(advertencias_detalle) < MAX_ERRORES_DETALLE:
+                    advertencias_detalle.append({
+                        'fila': fila, 'clave': clave, 'motivo': texto_avisos(), 'campos': list(fila_avisos),
+                    })
+            if created or reactivado:
+                creadas += 1
+                if len(resultado_filas['crear']) < MAX_EJEMPLOS_PREVIEW:
+                    resultado_filas['crear'].append({'fila': fila, 'clave': clave})
+            elif cambios:
+                actualizadas += 1
+                if len(resultado_filas['actualizar']) < MAX_EJEMPLOS_PREVIEW:
+                    resultado_filas['actualizar'].append({'fila': fila, 'clave': clave, 'campos': cambios})
+            else:
+                resultado_filas['sin_cambios'] += 1
 
         for idx, row in enumerate(ws.iter_rows(min_row=2, values_only=False), start=2):
             valores = [cell.value for cell in row]
+            for col, valor in correcciones.get(idx, {}).items():
+                if col >= len(valores):
+                    valores.extend([None] * (col + 1 - len(valores)))
+                valores[col] = valor
             if not any(v is not None and str(v).strip() != '' for v in valores):
                 continue
 
             contador_filas += 1
+            fila_avisos.clear()
+            punto_fila = transaction.savepoint()
             try:
                 if tipo == 'MEDIDORES':
-                    fecha_recepcion_raw = get_val(valores, 'fecha_recepcion', 'fecha_de_recepcion')
-                    serie_raw = get_val(valores, 'medidor', 'serie')
-                    tipo_medidor_raw = get_val(valores, 'tipo_medidor', 'tipo_de_medidor')
-                    if not any([fecha_recepcion_raw, serie_raw, tipo_medidor_raw]):
+                    datos = datos_obligatorios(valores)
+                    if datos is None:
+                        transaction.savepoint_commit(punto_fila)
                         contador_filas -= 1
                         continue
 
-                    faltantes = []
-                    if not fecha_recepcion_raw:
-                        faltantes.append('Fecha Recepción')
-                    if not serie_raw:
-                        faltantes.append('Medidor/Serie')
-                    if not tipo_medidor_raw:
-                        faltantes.append('Tipo Medidor')
-                    if faltantes:
-                        raise ValueError(f'Faltan columnas requeridas: {", ".join(faltantes)}')
+                    serie = _as_text_id(datos['Serie'])
+                    modulo = None
+                    if not _celda_vacia(datos['MODULO']):
+                        modulo = _parse_si_no(datos['MODULO'])
+                        if modulo is None:
+                            avisar(('modulo',), 'MODULO', f'"{_as_text_id(datos["MODULO"])}" no es válido. Indica SI o NO.',
+                                   datos['MODULO'])
 
-                    serie = _as_text_id(serie_raw)
-                    marca = _as_text_id(get_val(valores, 'marca')) or None
-                    caja = _as_text_id(get_val(valores, 'caja')) or None
-                    tipo_medidor = _as_text_id(tipo_medidor_raw).upper()
-                    if tipo_medidor in {'D', 'DIR', 'DIRECTO'}:
+                    solo_al_crear = {'ubicacion_actual'}
+                    tipo_medidor_raw = _as_text_id(get_val(valores, 'tipo_medidor', 'tipo_de_medidor')).upper()
+                    if tipo_medidor_raw in {'D', 'DIR', 'DIRECTO'}:
                         tipo_medidor = 'DIRECTO'
-                    elif tipo_medidor in {'I', 'IND', 'INDIRECTO'}:
+                    elif tipo_medidor_raw in {'I', 'IND', 'INDIRECTO'}:
                         tipo_medidor = 'INDIRECTO'
                     else:
-                        raise ValueError(error_columna('Tipo Medidor', 'valores válidos: DIRECTO o INDIRECTO', tipo_medidor))
+                        if tipo_medidor_raw:
+                            avisar(('tipo_medidor', 'tipo_de_medidor'), 'Tipo de medidor',
+                                   f'"{tipo_medidor_raw}" no es válido y quedó DIRECTO. Confirma si es DIRECTO o INDIRECTO.',
+                                   tipo_medidor_raw)
+                        tipo_medidor = 'DIRECTO'
+                        solo_al_crear.add('tipo_medidor')
 
-                    fecha_recepcion = _parse_fecha_flexible(fecha_recepcion_raw, 'Fecha Recepción')
-                    fecha_entrega = _parse_fecha_flexible(get_val(valores, 'fecha_de_entrega', 'fecha_entrega'), 'Fecha Entrega')
+                    fecha_recepcion = fecha(valores, 'Fecha de recepción', 'fecha_recepcion', 'fecha_de_recepcion')
+                    fecha_entrega = fecha(valores, 'Fecha de entrega', 'fecha_de_entrega', 'fecha_entrega')
 
-                    modulo = get_val(valores, 'modulo')
-                    if isinstance(modulo, str):
-                        m = modulo.strip().lower()
-                        modulo = True if m in {'si', 'sí', 'yes', 'true', '1'} else False if m in {'no', 'false', '0'} else None
-                    elif isinstance(modulo, (int, bool)):
-                        modulo = bool(modulo)
-                    else:
-                        modulo = None
-
-                    estado_obj = _resolver_estado_inventario(get_val(valores, 'estado'), 'En bodega')
-                    cliente_raw = get_val(valores, 'cliente')
-                    cliente_obj = obtener_o_crear_cliente(cliente_raw, cache_clientes)
-                    cliente_texto = _as_text_id(cliente_raw)
-                    if cliente_texto.upper() in {'#N/A', 'N/A', 'NONE', 'NULL'}:
-                        cliente_texto = ''
-                    entregado_a_info = _as_text_id(get_val(valores, 'entregado_a', 'entregado_a_'))
-                    bodega_ref = _as_text_id(get_val(valores, 'bodega'))
+                    estado_cell = get_val(valores, 'estado')
+                    estado_obj = _resolver_estado_inventario(estado_cell, 'En bodega')
+                    if not _as_text_id(estado_cell):
+                        solo_al_crear.add('estado_inventario')
+                    cliente_obj, cliente_texto = resolver_cliente(valores)
                     correlativo = get_val(valores, 'numero', '#')
 
                     defaults = {
-                        'fecha_recepcion': fecha_recepcion,
-                        'bodega': bodega_ref,
-                        'marca': marca or '',
-                        'caja': caja,
-                        'modulo': modulo,
                         'tipo_medidor': tipo_medidor,
-                        'fecha_entrega': fecha_entrega,
                         'estado_inventario': estado_obj,
                         'ubicacion_actual': bodega,
                     }
-                    if entregado_a_info:
-                        defaults['entregado_a_info'] = entregado_a_info
-                    if cliente_obj is not None:
-                        defaults['cliente'] = cliente_obj
-                        defaults['cliente_otro'] = ''
-                    elif cliente_texto:
-                        defaults['cliente_otro'] = cliente_texto
+                    poner_si_viene(defaults, 'sku', _as_text_id(datos['SKU']))
+                    poner_si_viene(defaults, 'marca', _as_text_id(datos['MARCA']))
+                    poner_si_viene(defaults, 'modulo', modulo)
+                    poner_si_viene(defaults, 'fecha_recepcion', fecha_recepcion)
+                    poner_si_viene(defaults, 'fecha_entrega', fecha_entrega)
+                    poner_si_viene(defaults, 'caja', _as_text_id(get_val(valores, 'caja')))
+                    poner_si_viene(defaults, 'bodega', _as_text_id(get_val(valores, 'bodega')))
+                    poner_si_viene(defaults, 'entregado_a_info', _as_text_id(get_val(valores, 'entregado_a', 'entregado_a_')))
+                    poner_si_viene(defaults, 'proyecto', _as_text_id(get_val(valores, 'proyecto')))
+                    poner_cliente(defaults, cliente_obj, cliente_texto)
                     if correlativo not in (None, ''):
                         defaults['observaciones'] = f'Correlativo: {_as_text_id(correlativo)}'
 
-                    medidor, created, reactivado = _con_reintento_sqlite(
-                        lambda: _upsert_equipo(Medidor, 'serie', serie, defaults)
+                    medidor, created, reactivado, cambios = _con_reintento_sqlite(
+                        lambda: _upsert_equipo(Medidor, 'serie', serie, defaults, solo_al_crear, texto_avisos())
                     )
+                    _registrar_resultado(idx, f'Serie {serie}', created, reactivado, cambios)
                     if created:
-                        creadas += 1
                         registrar_movimiento_importacion(medidor, 'MEDIDOR', f'Serie {serie}', idx)
-                    else:
-                        actualizadas += 1
                     if reactivado:
                         avisos_reactivacion.append(
                             f'Fila {idx}: Medidor serie {serie} reactivado (estaba eliminado).'
                         )
 
                 elif tipo == 'SIM':
-                    imei = _as_text_id(get_val(valores, 'imei', 'icc', 'iccid'))
-                    operador = _as_text_id(get_val(valores, 'operador'))
-                    abonado = _as_text_id(get_val(valores, 'abonado', 'msisdn', 'telefono'))
-                    apn = _as_text_id(get_val(valores, 'apn'))
-                    fecha_recepcion_raw = get_val(valores, 'fecha_de_recepcion', 'fecha_recepcion')
+                    datos = datos_obligatorios(valores)
+                    if datos is None:
+                        transaction.savepoint_commit(punto_fila)
+                        contador_filas -= 1
+                        continue
+                    imei = _as_text_id(datos['IMEI'])
 
-                    if not imei:
-                        raise ValueError(error_columna('IMEI', 'valor obligatorio'))
-                    if not operador:
-                        raise ValueError(error_columna('OPERADOR', 'valor obligatorio'))
-                    # ABONADO puede venir vacío en maestros parciales; IMEI es la llave.
-                    if not abonado:
-                        abonado = ''
-                    if not apn:
-                        apn = ''
-                    if not fecha_recepcion_raw:
-                        # Permitir sin fecha: usar None
-                        fecha_recepcion = None
-                    else:
-                        fecha_recepcion = _parse_fecha_flexible(fecha_recepcion_raw, 'FECHA RECEPCIÓN')
-                    fecha_entrega = _parse_fecha_flexible(
-                        get_val(valores, 'fecha_entrega', 'fecha_de_entrega'),
-                        'FECHA ENTREGA',
-                    )
-                    estado_obj = _resolver_estado_inventario(get_val(valores, 'estado'), 'Instalado')
-                    cliente_raw = get_val(valores, 'cliente')
-                    cliente_obj = obtener_o_crear_cliente(cliente_raw, cache_clientes)
-                    cliente_texto = _as_text_id(cliente_raw)
-                    if cliente_texto.upper() in {'#N/A', 'N/A', 'NONE', 'NULL'}:
-                        cliente_texto = ''
+                    fecha_recepcion = fecha(valores, 'Fecha de recepción', 'fecha_de_recepcion', 'fecha_recepcion')
+                    fecha_entrega = fecha(valores, 'Fecha de entrega', 'fecha_entrega', 'fecha_de_entrega')
+                    fecha_instalacion = fecha(valores, 'Fecha de instalación', 'fecha_instalacion', 'fecha_de_instalacion')
+                    estado_cell = get_val(valores, 'estado')
+                    estado_obj = _resolver_estado_inventario(estado_cell, 'Instalado')
+                    solo_al_crear = {'ubicacion_actual'}
+                    if not _as_text_id(estado_cell):
+                        solo_al_crear.add('estado_inventario')
+                    cliente_obj, cliente_texto = resolver_cliente(valores)
                     medidor_raw = get_val(valores, 'medidor')
                     medidor_obj = buscar_medidor(medidor_raw)
                     medidor_texto = _as_text_id(medidor_raw) if not medidor_obj else ''
-                    entregado_a_nombre = _as_text_id(get_val(valores, 'entregado_a', 'entregado_a_'))
-                    direccion_ip = _normalizar_direccion_ip(get_val(valores, 'direccion_ip', 'ip'))
-
                     defaults = {
-                        'operador': operador,
-                        'abonado': abonado,
-                        'direccion_ip': direccion_ip,
-                        'apn': apn,
-                        'fecha_recepcion': fecha_recepcion,
-                        'fecha_entrega': fecha_entrega,
                         'estado_inventario': estado_obj,
                         'ubicacion_actual': bodega,
                     }
-                    # No borrar "Entregado a" de MoreApp/manual si el Excel viene vacío.
-                    if entregado_a_nombre:
-                        defaults['entregado_a_nombre'] = entregado_a_nombre
-                    if cliente_obj is not None:
-                        defaults['cliente'] = cliente_obj
-                        defaults['cliente_otro'] = ''
-                    elif cliente_texto:
-                        defaults['cliente_otro'] = cliente_texto
+                    poner_si_viene(defaults, 'operador', _as_text_id(datos['OPERADOR']))
+                    poner_si_viene(defaults, 'abonado', _as_text_id(datos['ABONADO']))
+                    poner_si_viene(defaults, 'direccion_ip', _normalizar_direccion_ip(datos['DIRECCIÓN IP']))
+                    poner_si_viene(defaults, 'apn', _as_text_id(datos['APN']))
+                    poner_si_viene(defaults, 'fecha_recepcion', fecha_recepcion)
+                    poner_si_viene(defaults, 'fecha_entrega', fecha_entrega)
+                    poner_si_viene(defaults, 'fecha_instalacion', fecha_instalacion)
+                    poner_si_viene(defaults, 'marca', _as_text_id(get_val(valores, 'marca')))
+                    poner_si_viene(defaults, 'proyecto', _as_text_id(get_val(valores, 'proyecto')))
+                    poner_si_viene(defaults, 'entregado_a_nombre', _as_text_id(get_val(valores, 'entregado_a', 'entregado_a_')))
+                    poner_cliente(defaults, cliente_obj, cliente_texto)
                     if medidor_obj is not None:
                         defaults['medidor'] = medidor_obj
                         defaults['medidor_otro'] = ''
                     elif medidor_texto:
                         defaults['medidor_otro'] = medidor_texto
-                    sim, created, reactivado = _con_reintento_sqlite(
-                        lambda: _upsert_equipo(SimCard, 'imei', imei, defaults)
+                    sim, created, reactivado, cambios = _con_reintento_sqlite(
+                        lambda: _upsert_equipo(SimCard, 'imei', imei, defaults, solo_al_crear, texto_avisos())
                     )
+                    _registrar_resultado(idx, f'IMEI {imei}', created, reactivado, cambios)
                     if created:
-                        creadas += 1
                         registrar_movimiento_importacion(sim, 'SIM', f'IMEI {imei}', idx)
-                    else:
-                        actualizadas += 1
                     if reactivado:
                         avisos_reactivacion.append(
                             f'Fila {idx}: SIM IMEI {imei} reactivada (estaba eliminada).'
                         )
 
                 elif tipo == 'MODEMS':
-                    marca = _as_text_id(get_val(valores, 'marca'))
-                    # Hay dos columnas "Marca" en el maestro; la primera es fabricante del módem.
-                    # Si idx encuentra la secundaria, preferimos la primera aparición real.
-                    if headers_norm.count('marca') > 1:
-                        i0 = headers_norm.index('marca')
-                        if i0 < len(valores):
-                            marca = _as_text_id(valores[i0]) or marca
+                    # Hay dos columnas "Marca" / "Serie": get_val toma la primera (la del módem).
+                    datos = datos_obligatorios(valores)
+                    if datos is None:
+                        transaction.savepoint_commit(punto_fila)
+                        contador_filas -= 1
+                        continue
+                    imei = _as_text_id(datos['IMEI'])
+                    serie = _as_text_id(datos['SERIE'])
 
-                    modelo = _as_text_id(get_val(valores, 'modelo'))
-                    imei = _as_text_id(get_val(valores, 'imei')) or None
-                    serie = _as_text_id(get_val(valores, 'serie'))
-                    # Primera columna Serie (no la secundaria "Serie" de retirado)
-                    if headers_norm.count('serie') > 1:
-                        i0 = headers_norm.index('serie')
-                        if i0 < len(valores):
-                            serie = _as_text_id(valores[i0]) or serie
-
-                    if not marca:
-                        # Filas vacías / basura del maestro
-                        if not serie and not imei:
-                            contador_filas -= 1
-                            continue
-                        marca = 'SIN MARCA'
-                    if not serie:
-                        raise ValueError(error_columna('SERIE', 'valor obligatorio'))
-
-                    fecha_recepcion = _parse_fecha_flexible(
-                        get_val(valores, 'fecha_de_recepcion', 'fecha_recepcion'),
-                        'Fecha de Recepción',
-                    )
-                    fecha_entrega = _parse_fecha_flexible(
-                        get_val(valores, 'fecha_entrega', 'fecha_de_entrega'),
-                        'Fecha Entrega',
-                    )
+                    fecha_recepcion = fecha(valores, 'Fecha de recepción', 'fecha_de_recepcion', 'fecha_recepcion')
+                    fecha_entrega = fecha(valores, 'Fecha de entrega', 'fecha_entrega', 'fecha_de_entrega')
                     caja_raw = _normalizar_caja_modem(get_val(valores, 'caja'))
                     if caja_raw:
                         caja_modem_actual = caja_raw
                     caja = caja_modem_actual or None
                     tecnico = _as_text_id(get_val(valores, 'tecnico_responsable', 'tecnico'))
-                    cliente_raw = get_val(valores, 'cliente')
-                    cliente_obj = obtener_o_crear_cliente(cliente_raw, cache_clientes)
-                    cliente_texto = _as_text_id(cliente_raw)
-                    if cliente_texto.upper() in {'#N/A', 'N/A', 'NONE', 'NULL'}:
-                        cliente_texto = ''
+                    cliente_obj, cliente_texto = resolver_cliente(valores)
                     medidor_raw = get_val(valores, 'medidor')
                     medidor_obj = buscar_medidor(medidor_raw)
                     medidor_texto = _as_text_id(medidor_raw) if not medidor_obj else ''
@@ -961,7 +1092,7 @@ def importar_equipos_excel(archivo, usuario, tipo_equipo='MEDIDORES'):
                     ip = _normalizar_direccion_ip(get_val(valores, 'ip', 'direccion_ip'))
                     puerto = _as_text_id(get_val(valores, 'puerto'))
                     # Marca secundaria = segunda columna "Marca" si existe
-                    marca_secundaria = ''
+                    marca_secundaria = _as_text_id(get_val(valores, 'marca_secundaria'))
                     if headers_norm.count('marca') > 1:
                         i1 = [i for i, h in enumerate(headers_norm) if h == 'marca'][1]
                         if i1 < len(valores):
@@ -975,7 +1106,7 @@ def importar_equipos_excel(archivo, usuario, tipo_equipo='MEDIDORES'):
                     status_col = _as_text_id(get_val(valores, 'status'))
                     observaciones = texto_estado_obs
                     retirado = _as_text_id(get_val(valores, 'retirado'))
-                    serie_secundaria = ''
+                    serie_secundaria = _as_text_id(get_val(valores, 'serie_secundaria'))
                     if headers_norm.count('serie') > 1:
                         i1 = [i for i, h in enumerate(headers_norm) if h == 'serie'][1]
                         if i1 < len(valores):
@@ -986,57 +1117,52 @@ def importar_equipos_excel(archivo, usuario, tipo_equipo='MEDIDORES'):
                     # Estado de inventario: Status si existe; si no, se infiere del texto Estado/Obs
                     estado_raw = status_col or texto_estado_obs
                     estado_obj = _resolver_estado_inventario(estado_raw, 'En bodega')
+                    solo_al_crear = {'ubicacion_actual'}
+                    if not estado_raw:
+                        solo_al_crear.add('estado_inventario')
 
-                    if imei:
-                        # Duplicado dentro del mismo Excel: el primero conserva el IMEI.
-                        otra_serie = imeis_modem_en_import.get(imei)
-                        if otra_serie and otra_serie != serie:
-                            observaciones = (
-                                f'{observaciones} | IMEI duplicado en Excel (también serie {otra_serie})'
-                            ).strip(' |')
-                            imei = None
-                        else:
-                            # Si el IMEI estaba en otro módem de BD, se libera (la serie del Excel manda).
-                            Modem.objects.filter(imei=imei).exclude(serie=serie).update(imei=None)
-                            imeis_modem_en_import[imei] = serie
+                    otra_serie = imeis_modem_en_import.get(imei) if imei else None
+                    if otra_serie and otra_serie != serie:
+                        avisar(('imei',), 'IMEI',
+                               f'{imei} también viene en la serie {otra_serie}, por eso no se guardó. Ingresa el IMEI correcto.',
+                               imei)
+                        imei = ''
+                    elif imei:
+                        # Si el IMEI estaba en otro módem de BD, se libera (la serie del Excel manda).
+                        Modem.objects.filter(imei=imei).exclude(serie=serie).update(imei=None)
+                        imeis_modem_en_import[imei] = serie
 
                     defaults = {
-                        'marca': marca,
-                        'modelo': modelo,
-                        'imei': imei,
-                        'fecha_recepcion': fecha_recepcion,
-                        'fecha_entrega': fecha_entrega,
-                        'caja': caja,
-                        'tecnico_responsable': tecnico,
-                        'observaciones': observaciones,
-                        'ip': ip,
-                        'puerto': puerto,
-                        'marca_secundaria': marca_secundaria,
-                        'retirado': retirado,
-                        'serie_secundaria': serie_secundaria,
-                        'irregularidad': irregularidad,
-                        'proyecto': proyecto,
                         'estado_inventario': estado_obj,
                         'ubicacion_actual': bodega,
                     }
-                    if cliente_obj is not None:
-                        defaults['cliente'] = cliente_obj
-                        defaults['cliente_otro'] = ''
-                    elif cliente_texto:
-                        defaults['cliente_otro'] = cliente_texto
+                    poner_si_viene(defaults, 'marca', _as_text_id(datos['MARCA']))
+                    poner_si_viene(defaults, 'modelo', _as_text_id(datos['MODELO']))
+                    poner_si_viene(defaults, 'imei', imei)
+                    poner_si_viene(defaults, 'fecha_recepcion', fecha_recepcion)
+                    poner_si_viene(defaults, 'fecha_entrega', fecha_entrega)
+                    poner_si_viene(defaults, 'caja', caja)
+                    poner_si_viene(defaults, 'tecnico_responsable', tecnico)
+                    poner_si_viene(defaults, 'observaciones', observaciones)
+                    poner_si_viene(defaults, 'ip', ip)
+                    poner_si_viene(defaults, 'puerto', puerto)
+                    poner_si_viene(defaults, 'marca_secundaria', marca_secundaria)
+                    poner_si_viene(defaults, 'retirado', retirado)
+                    poner_si_viene(defaults, 'serie_secundaria', serie_secundaria)
+                    poner_si_viene(defaults, 'irregularidad', irregularidad)
+                    poner_si_viene(defaults, 'proyecto', proyecto)
+                    poner_cliente(defaults, cliente_obj, cliente_texto)
                     if medidor_obj is not None:
                         defaults['medidor'] = medidor_obj
                         defaults['medidor_otro'] = ''
                     elif medidor_texto:
                         defaults['medidor_otro'] = medidor_texto
-                    modem, created, reactivado = _con_reintento_sqlite(
-                        lambda: _upsert_equipo(Modem, 'serie', serie, defaults)
+                    modem, created, reactivado, cambios = _con_reintento_sqlite(
+                        lambda: _upsert_equipo(Modem, 'serie', serie, defaults, solo_al_crear, texto_avisos())
                     )
+                    _registrar_resultado(idx, f'Serie {serie}', created, reactivado, cambios)
                     if created:
-                        creadas += 1
                         registrar_movimiento_importacion(modem, 'MODEM', f'Serie {serie}', idx)
-                    else:
-                        actualizadas += 1
                     if reactivado:
                         avisos_reactivacion.append(
                             f'Fila {idx}: Módem serie {serie} reactivado (estaba eliminado).'
@@ -1044,37 +1170,46 @@ def importar_equipos_excel(archivo, usuario, tipo_equipo='MEDIDORES'):
                 else:
                     raise ValueError(f'Tipo de equipo no soportado: {tipo_equipo}')
 
+                transaction.savepoint_commit(punto_fila)
                 exitosas += 1
-            except (IntegrityError, OperationalError) as exc:
-                fallidas += 1
-                ImportacionExcelError.objects.create(
-                    importacion=importacion,
-                    numero_fila=idx,
-                    motivo=str(exc),
-                    data_cruda=fila_a_texto(headers, valores),
-                )
             except Exception as exc:
+                transaction.savepoint_rollback(punto_fila)
                 fallidas += 1
+                data_cruda = fila_a_texto(headers, valores)
+                if len(errores_detalle) < MAX_ERRORES_DETALLE:
+                    errores_detalle.append({
+                        'fila': idx, 'motivo': str(exc), 'datos': data_cruda,
+                        'campos': getattr(exc, 'campos', []),
+                    })
                 ImportacionExcelError.objects.create(
                     importacion=importacion,
                     numero_fila=idx,
                     motivo=str(exc),
-                    data_cruda=fila_a_texto(headers, valores),
+                    data_cruda=data_cruda,
                 )
 
+        sin_cambios = resultado_filas['sin_cambios']
         importacion.total_filas = contador_filas
         importacion.exitosas = exitosas
         importacion.fallidas = fallidas
         importacion.estado = 'COMPLETADO'
         obs = (
             f'Hoja "{ws.title}": {exitosas}/{contador_filas} OK '
-            f'(nuevos: {creadas}, actualizados: {actualizadas}, fallidos: {fallidas})'
+            f'(nuevos: {creadas}, actualizados: {actualizadas}, sin cambios: {sin_cambios}, '
+            f'con advertencia: {con_advertencia}, fallidos: {fallidas})'
         )
         if avisos_reactivacion:
             obs += f'. Reactivados desde soft-delete: {len(avisos_reactivacion)}'
         importacion.observaciones = obs
         importacion.save()
         importacion.warnings = list(avisos_reactivacion)
+        importacion.creadas = creadas
+        importacion.actualizadas = actualizadas
+        importacion.sin_cambios = sin_cambios
+        importacion.con_advertencia = con_advertencia
+        importacion.ejemplos = resultado_filas
+        importacion.errores_detalle = errores_detalle
+        importacion.advertencias_detalle = advertencias_detalle
 
     except Exception as exc:
         importacion.estado = 'ERROR'
@@ -1792,63 +1927,146 @@ def _serie_medidor_display(equipo) -> str:
 # Mismos títulos y orden que lee la importación. La planilla vacía y el Excel exportado los comparten.
 HEADERS_PLANTILLA_INVENTARIO = {
     'MEDIDORES': [
-        '#', 'FECHA DE RECEPCION', 'BODEGA', 'MARCA', 'CAJA', 'MEDIDOR', 'MODULO',
-        'FECHA DE ENTREGA', 'ENTREGADO A:', 'ESTADO', 'CLIENTE', 'Tipo Medidor',
+        'FECHA DE RECEPCION', 'SKU', 'MARCA', 'Serie', 'MODULO', 'FECHA DE ENTREGA',
+        'ENTREGADO A:', 'ESTADO', 'CLIENTE', 'PROYECTO', 'Tipo Medidor', 'CAJA',
     ],
     'SIM': [
-        'IMEI', 'OPERADOR', 'ABONADO', 'DIRECCIÓN IP', 'APN', 'FECHA RECEPCIÓN',
-        'ENTREGADO A', 'FECHA ENTREGA', 'ESTADO', 'CLIENTE', 'MEDIDOR',
+        'IMEI', 'OPERADOR', 'ABONADO', 'DIRECCIÓN IP', 'APN', 'FECHA DE RECEPCIÓN',
+        'ENTREGADO A:', 'FECHA ENTREGA', 'Fecha Instalacion', 'ESTADO', 'CLIENTE', 'MEDIDOR',
+        'Marca', 'PROYECTO',
     ],
     'MODEMS': [
-        'MARCA', 'MODELO', 'IMEI', 'SERIE', 'Fecha Recepción', 'Fecha Entrega', 'Caja',
-        'Técnico Responsable', 'Cliente', 'Medidor', 'IP', 'Puerto', 'Marca Secundaria',
-        'Observaciones', 'Retirado', 'Serie Secundaria', 'Irregularidad', 'Proyecto',
+        'MARCA', 'MODELO', 'IMEI', 'SERIE', 'Fecha de Recepción', 'Fecha Entrega', 'Caja',
+        'Técnico Responsable', 'Cliente', 'Medidor', 'Marca', 'IP', 'Puerto', 'Proyecto',
+        'Status', 'Observaciones', 'Retirado', 'Serie Secundaria', 'Irregularidad',
     ],
 }
 
 _AYUDA_PLANTILLA_INVENTARIO = {
     'MEDIDORES': {
         'hoja': 'Medidores',
-        'obligatorias': {'FECHA DE RECEPCION', 'MEDIDOR', 'Tipo Medidor'},
+        'obligatorias': {'SKU', 'MARCA', 'Serie', 'MODULO'},
         'lineas': [
             'Medidores — una fila por equipo. No cambies los títulos de la primera fila.',
-            'Obligatorio: Fecha de recepción, Medidor (la serie) y Tipo medidor.',
-            'Tipo medidor: DIRECTO o INDIRECTO. Módulo: SI o NO.',
+            'Verde (obligatorio): SKU, Marca, Serie y Módulo. Sin Serie la fila no se carga; si falta otro, se carga y queda por verificar.',
+            'Amarillo (complementario): puede ir vacío; si va vacío no borra lo que ya está cargado.',
+            'Módulo: SI o NO. Tipo medidor (opcional): DIRECTO o INDIRECTO; si va vacío, los nuevos quedan DIRECTO.',
+            'Cliente: número de cliente. Si no existe en Clientes se guarda como texto y queda por verificar.',
             'Estado, si lo escribes: En bodega, En Trayecto, Instalado, Retirado, En reparación, Dado de baja o En peaje.',
             'Fechas: 25-11-2026, 25/11/2026 o 2026-11-25.',
-            'Lo demás puede ir vacío. Proyecto se completa después en Modificar.',
             'No repitas la serie. No uses fórmulas ni celdas combinadas.',
         ],
     },
     'SIM': {
-        'hoja': 'SIM',
-        'obligatorias': {'IMEI', 'OPERADOR'},
+        'hoja': 'Sim',
+        'obligatorias': {'IMEI', 'OPERADOR', 'ABONADO', 'DIRECCIÓN IP', 'APN'},
         'lineas': [
             'SIM — una fila por chip. No cambies los títulos de la primera fila.',
-            'Obligatorio: IMEI y Operador.',
-            'Cliente: número de cliente. Si no existe, se crea.',
+            'Verde (obligatorio): IMEI, Operador, Abonado, Dirección IP y APN. Sin IMEI la fila no se carga; si falta otro, se carga y queda por verificar.',
+            'Amarillo (complementario): puede ir vacío; si va vacío no borra lo que ya está cargado.',
+            'Cliente: número de cliente. Si no existe en Clientes se guarda como texto y queda por verificar.',
             'Medidor: serie del medidor asociado, si ya está cargado.',
             'Estado, si lo escribes: En bodega, En Trayecto, Instalado, Retirado, Devuelta, Sin Conexión, Con Problemas, En reparación o Dado de baja.',
             'Fechas: 25-11-2026, 25/11/2026 o 2026-11-25.',
-            'Abonado, IP, APN y el resto pueden ir vacíos. Proyecto se completa en Modificar.',
             'No repitas el IMEI. No uses fórmulas ni celdas combinadas.',
         ],
     },
     'MODEMS': {
-        'hoja': 'Modems',
-        'obligatorias': {'SERIE'},
+        'hoja': 'Modem',
+        'obligatorias': {'MARCA', 'MODELO', 'IMEI', 'SERIE'},
         'lineas': [
             'Módems — una fila por equipo. No cambies los títulos de la primera fila.',
-            'Obligatorio: Serie. Si Marca va vacía, queda como SIN MARCA.',
-            'Técnico responsable es quien figura como Entregado a en la lista.',
-            'Cliente: número de cliente. Medidor: serie del medidor asociado.',
-            'Estado: escríbelo en Observaciones. Valores: En bodega, En Trayecto, Instalado, Retirado, En reparación, Dado de baja o En peaje.',
+            'Verde (obligatorio): Marca, Modelo, IMEI y Serie. Sin Serie la fila no se carga; si falta otro, se carga y queda por verificar.',
+            'Amarillo (complementario): puede ir vacío; si va vacío no borra lo que ya está cargado.',
+            'La segunda columna "Marca" es la marca secundaria. Técnico responsable es quien figura como Entregado a.',
+            'Cliente: número de cliente (si no existe en Clientes, queda por verificar). Medidor: serie del medidor asociado.',
+            'Status: En bodega, En Trayecto, Instalado, Retirado, En reparación, Dado de baja o En peaje.',
             'Caja: si solo la escribes en la primera fila de un grupo, las siguientes usan esa misma caja.',
-            'Fechas: 25-11-2026, 25/11/2026 o 2026-11-25. El resto puede ir vacío.',
-            'No repitas la serie. No uses fórmulas ni celdas combinadas.',
+            'Fechas: 25-11-2026, 25/11/2026 o 2026-11-25.',
+            'No repitas la serie ni el IMEI. No uses fórmulas ni celdas combinadas.',
         ],
     },
 }
+
+
+# Tutorial animado de la ventana Importar: (ejemplo, explicación) por columna,
+# en el mismo orden que HEADERS_PLANTILLA_INVENTARIO.
+_TUTORIAL_INVENTARIO = {
+    'MEDIDORES': [
+        ('25-11-2026', 'Día en que llegó el equipo. Escribe día-mes-año.'),
+        ('MED-E350', 'Código del producto.'),
+        ('Landis', 'Marca del medidor.'),
+        ('12345671', 'Número de serie del medidor. No se puede repetir ni quedar vacío.'),
+        ('SI', 'Escribe solo SI o NO.'),
+        ('28-11-2026', 'Día en que se entregó. Si aún no se entrega, déjalo vacío.'),
+        ('Juan Pérez', 'Persona que recibió el equipo.'),
+        ('En bodega', 'Por ejemplo: En bodega, En Trayecto o Instalado.'),
+        ('100234', 'Número del cliente, no el nombre.'),
+        ('Proyecto Norte', 'Nombre del proyecto.'),
+        ('DIRECTO', 'DIRECTO o INDIRECTO. Vacío: los nuevos quedan DIRECTO.'),
+        ('Caja 014', 'Caja donde está guardado.'),
+    ],
+    'SIM': [
+        ('895601000012341', 'Número impreso en el chip. No se puede repetir ni quedar vacío.'),
+        ('ENTEL', 'Compañía del chip.'),
+        ('56912345671', 'Número de teléfono del chip.'),
+        ('10.118.170.171', 'Dirección IP, con sus puntos.'),
+        ('m2m.entel.cl', 'APN que entrega la compañía.'),
+        ('25-11-2026', 'Día en que llegó el chip. Escribe día-mes-año.'),
+        ('Juan Pérez', 'Persona que recibió el chip. Aquí va un nombre, no una fecha.'),
+        ('28-11-2026', 'Día en que se entregó. Aquí va una fecha, no un nombre.'),
+        ('01-12-2026', 'Día en que se instaló.'),
+        ('Instalado', 'Por ejemplo: En bodega, En Trayecto o Instalado.'),
+        ('100234', 'Número del cliente, no el nombre.'),
+        ('12345671', 'Serie del medidor donde va el chip, si ya está cargado.'),
+        ('Gemalto', 'Marca del chip.'),
+        ('Proyecto Norte', 'Nombre del proyecto.'),
+    ],
+    'MODEMS': [
+        ('Teltonika', 'Marca del módem.'),
+        ('RUT241', 'Modelo del módem.'),
+        ('861234567890121', 'Número IMEI del módem. No se puede repetir.'),
+        ('SN-1001', 'Número de serie del módem. No se puede repetir ni quedar vacío.'),
+        ('25-11-2026', 'Día en que llegó el equipo. Escribe día-mes-año.'),
+        ('28-11-2026', 'Día en que se entregó. Si aún no se entrega, déjalo vacío.'),
+        ('Caja 014', 'Caja donde está guardado.'),
+        ('Juan Pérez', 'Persona que tiene el equipo.'),
+        ('100234', 'Número del cliente, no el nombre.'),
+        ('12345671', 'Serie del medidor asociado, si ya está cargado.'),
+        ('Huawei', 'Marca secundaria. Es distinta de la primera columna Marca.'),
+        ('10.118.170.171', 'Dirección IP, con sus puntos.'),
+        ('502', 'Puerto de conexión.'),
+        ('Proyecto Norte', 'Nombre del proyecto.'),
+        ('En bodega', 'Estado del equipo: En bodega, En Trayecto o Instalado.'),
+        ('Equipo nuevo', 'Cualquier nota útil.'),
+        ('', 'Datos del retiro, si el equipo fue retirado.'),
+        ('', 'Segunda serie, si el equipo la tiene.'),
+        ('', 'Problema detectado, si lo hay.'),
+    ],
+}
+
+
+def tutorial_importacion_inventario(tipo_equipo='MEDIDORES'):
+    """Columnas de la planilla con ejemplo y explicación, para el tutorial de importación."""
+    tipo = (tipo_equipo or 'MEDIDORES').upper()
+    if tipo not in HEADERS_PLANTILLA_INVENTARIO:
+        tipo = 'MEDIDORES'
+    obligatorias = _AYUDA_PLANTILLA_INVENTARIO[tipo]['obligatorias']
+    unicas = {CLAVE_EQUIPO[tipo], 'IMEI', 'ABONADO', 'DIRECCIÓN IP'}
+    return {
+        'hoja': _AYUDA_PLANTILLA_INVENTARIO[tipo]['hoja'],
+        'clave': CLAVE_EQUIPO[tipo],
+        'columnas': [
+            {
+                'titulo': titulo,
+                'ejemplo': ejemplo,
+                'ayuda': ayuda,
+                'obligatoria': titulo in obligatorias,
+                'unica': titulo in unicas,
+            }
+            for titulo, (ejemplo, ayuda) in zip(HEADERS_PLANTILLA_INVENTARIO[tipo], _TUTORIAL_INVENTARIO[tipo])
+        ],
+    }
 
 
 def generar_plantilla_inventario(tipo_equipo='MEDIDORES'):
@@ -1867,14 +2085,20 @@ def generar_plantilla_inventario(tipo_equipo='MEDIDORES'):
     ws.title = ayuda['hoja']
     ws.append(headers)
     aplicar_estilo_hoja_exportacion(ws, auto_filter=False)
-    obligatorio_fill = PatternFill(start_color='C65911', end_color='C65911', fill_type='solid')
+    obligatorio_fill = PatternFill(start_color='70AD47', end_color='70AD47', fill_type='solid')
+    complementario_fill = PatternFill(start_color='FFC000', end_color='FFC000', fill_type='solid')
     for col, header in enumerate(headers, start=1):
-        if header not in ayuda['obligatorias']:
-            continue
         cell = ws.cell(row=1, column=col)
-        cell.fill = obligatorio_fill
-        cell.font = Font(bold=True, color='FFFFFF', size=11, name='Calibri')
-        cell.comment = Comment('Esta columna hay que llenarla.', 'DELCO')
+        cell.font = Font(bold=True, color='000000', size=11, name='Calibri')
+        if header in ayuda['obligatorias']:
+            cell.fill = obligatorio_fill
+            cell.comment = Comment(
+                'Obligatorio: si va vacío, la fila no se carga.' if header == CLAVE_EQUIPO.get(tipo)
+                else 'Obligatorio: si va vacío, el equipo queda por verificar.',
+                'DELCO',
+            )
+        else:
+            cell.fill = complementario_fill
 
     guia = wb.create_sheet('Como llenarla')
     guia['A1'] = 'Cómo llenar la planilla'
@@ -1905,14 +2129,12 @@ def exportar_equipos_excel(equipos, tipo_equipo='MEDIDORES'):
     
     ws.append(headers)
     
-    for indice, equipo in enumerate(equipos, start=1):
+    for equipo in equipos:
         if tipo_equipo.upper() == 'MEDIDORES':
             row = [
-                indice,
                 equipo.fecha_recepcion.strftime('%d-%m-%Y') if equipo.fecha_recepcion else '',
-                equipo.bodega or '',
+                getattr(equipo, 'sku', '') or '',
                 equipo.marca or '',
-                equipo.caja or '',
                 equipo.serie,
                 'SI' if getattr(equipo, 'modulo', None) is True else ('NO' if getattr(equipo, 'modulo', None) is False else ''),
                 equipo.fecha_entrega.strftime('%d-%m-%Y') if equipo.fecha_entrega else '',
@@ -1923,7 +2145,9 @@ def exportar_equipos_excel(equipos, tipo_equipo='MEDIDORES'):
                 (
                     equipo.cliente.numero_cliente if getattr(equipo, 'cliente', None) else ''
                 ) or (getattr(equipo, 'cliente_otro', '') or ''),
+                getattr(equipo, 'proyecto', '') or '',
                 getattr(equipo, 'tipo_medidor', '') or '',
+                equipo.caja or '',
             ]
         elif tipo_equipo.upper() == 'SIM':
             row = [
@@ -1939,9 +2163,12 @@ def exportar_equipos_excel(equipos, tipo_equipo='MEDIDORES'):
                     equipo.en_custodia_de.nombre_interno if getattr(equipo, 'en_custodia_de', None) else ''
                 ),
                 equipo.fecha_entrega.strftime('%d-%m-%Y') if equipo.fecha_entrega else '',
+                equipo.fecha_instalacion.strftime('%d-%m-%Y') if getattr(equipo, 'fecha_instalacion', None) else '',
                 equipo.estado_inventario.nombre if equipo.estado_inventario else '',
                 equipo.cliente.numero_cliente if equipo.cliente else (getattr(equipo, 'cliente_otro', '') or ''),
                 _serie_medidor_display(equipo),
+                getattr(equipo, 'marca', '') or '',
+                getattr(equipo, 'proyecto', '') or '',
             ]
         elif tipo_equipo.upper() == 'MODEMS':
             row = [
@@ -1955,25 +2182,22 @@ def exportar_equipos_excel(equipos, tipo_equipo='MEDIDORES'):
                 equipo.tecnico_responsable or '',
                 equipo.cliente.numero_cliente if equipo.cliente else (getattr(equipo, 'cliente_otro', '') or ''),
                 _serie_medidor_display(equipo),
+                equipo.marca_secundaria or '',
                 equipo.ip or '',
                 equipo.puerto or '',
-                equipo.marca_secundaria or '',
+                equipo.proyecto or '',
+                equipo.estado_inventario.nombre if equipo.estado_inventario else '',
                 equipo.observaciones or '',
                 equipo.retirado or '',
                 equipo.serie_secundaria or '',
                 equipo.irregularidad or '',
-                equipo.proyecto or ''
             ]
         else:
             row = ['']
         
         ws.append(row)
 
-    # En medidores la columna '#' no aporta filtro; el resto sí.
-    if tipo_equipo.upper() == 'MEDIDORES':
-        aplicar_estilo_hoja_exportacion(ws, auto_filter=True, filter_from_col=2)
-    else:
-        aplicar_estilo_hoja_exportacion(ws, auto_filter=True)
+    aplicar_estilo_hoja_exportacion(ws, auto_filter=True)
     return wb
 
 

@@ -522,7 +522,13 @@ def _submissions_query(
     return filters
 
 
-def _item_matches_filtros(item: Dict[str, Any], tecnico: str, num_cliente: str, usuarios: Optional[Dict[str, str]] = None) -> bool:
+def _item_matches_filtros(
+    item: Dict[str, Any],
+    tecnico: str,
+    num_cliente: str,
+    usuarios: Optional[Dict[str, str]] = None,
+    busqueda: str = "",
+) -> bool:
     data = item.get("data") if isinstance(item.get("data"), dict) else {}
     info = item.get("info") if isinstance(item.get("info"), dict) else {}
     if num_cliente:
@@ -541,7 +547,24 @@ def _item_matches_filtros(item: Dict[str, Any], tecnico: str, num_cliente: str, 
         )
         if needle not in tecnico_nombre and needle not in extras:
             return False
+    if busqueda and not _item_coincide_busqueda(item, busqueda, usuarios):
+        return False
     return True
+
+
+def _item_coincide_busqueda(item: Dict[str, Any], busqueda: str, usuarios: Optional[Dict[str, str]] = None) -> bool:
+    """Texto libre: técnico, cliente, estado, fecha o cualquier dato escrito en el registro."""
+    needle = _fold_text(busqueda)
+    if not needle:
+        return True
+    data = item.get("data") if isinstance(item.get("data"), dict) else {}
+    info = item.get("info") if isinstance(item.get("info"), dict) else {}
+    created, tecnico, status, cliente = _info_meta(item, usuarios)
+    partes = [str(item.get("id") or ""), created, tecnico, status, cliente]
+    partes.extend(str(info.get(clave) or "") for clave in ("userName", "userId", "email", "status"))
+    for value in data.values():
+        partes.append(_format_value(value).get("text") or "")
+    return needle in _fold_text(" ".join(partes))
 
 
 def _filtros_qs(
@@ -551,8 +574,11 @@ def _filtros_qs(
     fecha_hasta: str,
     page: Optional[int] = None,
     origen: str = "",
+    busqueda: str = "",
 ) -> str:
     params: Dict[str, Any] = {}
+    if busqueda:
+        params["q"] = busqueda
     if tecnico:
         params["tecnico"] = tecnico
     if num_cliente:
@@ -820,6 +846,7 @@ def registros_form_view(request, form_id: str):
 
     tecnico = (request.GET.get("tecnico") or request.GET.get("query") or "").strip()
     num_cliente = (request.GET.get("num_cliente") or "").strip()
+    busqueda = (request.GET.get("q") or "").strip()
     fecha_desde = (request.GET.get("fecha_desde") or "").strip()
     fecha_hasta = (request.GET.get("fecha_hasta") or "").strip()
     origen = (request.GET.get("origen") or "").strip()
@@ -829,7 +856,10 @@ def registros_form_view(request, form_id: str):
     ajax = (request.GET.get("ajax") or "").strip() == "1"
     if not ajax and not exportar:
         page = 0
-    filtros_detalle = _filtros_qs(tecnico, num_cliente, fecha_desde, fecha_hasta, origen=origen)
+    filtrar_local = bool(tecnico or num_cliente or busqueda)
+    filtros_detalle = _filtros_qs(
+        tecnico, num_cliente, fecha_desde, fecha_hasta, origen=origen, busqueda=busqueda
+    )
     context = {
         "form_id": form_id,
         "formulario": {},
@@ -837,16 +867,17 @@ def registros_form_view(request, form_id: str):
         "error": "",
         "tecnico": tecnico,
         "num_cliente": num_cliente,
+        "q": busqueda,
         "fecha_desde": fecha_desde,
         "fecha_hasta": fecha_hasta,
         "origen": origen,
         "page": page,
         "has_next": False,
         "preview_labels": [],
-        "filtros_qs": _filtros_qs(tecnico, num_cliente, fecha_desde, fecha_hasta, origen=origen),
+        "filtros_qs": filtros_detalle,
         "filtros_detalle": filtros_detalle,
         "catalogo_qs": _catalogo_qs_from_fechas(fecha_desde, fecha_hasta),
-        "tiene_filtros": bool(tecnico or num_cliente or fecha_desde or fecha_hasta),
+        "tiene_filtros": bool(tecnico or num_cliente or busqueda or fecha_desde or fecha_hasta),
         "es_lectura": False,
     }
     try:
@@ -865,8 +896,8 @@ def registros_form_view(request, form_id: str):
                 fecha_hasta=fecha_hasta,
             )
         else:
-            page_size = _FILTRO_PAGE_SIZE if (tecnico or num_cliente) else _PAGE_SIZE
-            pages = range(_FILTRO_MAX_PAGES) if (tecnico or num_cliente) else [page]
+            page_size = _FILTRO_PAGE_SIZE if filtrar_local else _PAGE_SIZE
+            pages = range(_FILTRO_MAX_PAGES) if filtrar_local else [page]
             collected = []
             has_next = False
             for page_idx in pages:
@@ -881,11 +912,11 @@ def registros_form_view(request, form_id: str):
                 )
                 collected.extend(items)
                 total = raw.get("totalSize") if isinstance(raw, dict) else None
-                if total is None or tecnico or num_cliente:
+                if total is None or filtrar_local:
                     page_has_next = len(items) >= page_size
                 else:
                     page_has_next = (page_idx * page_size + len(items)) < int(total)
-                if not (tecnico or num_cliente):
+                if not filtrar_local:
                     has_next = page_has_next
                     break
                 if not items or not page_has_next:
@@ -893,13 +924,25 @@ def registros_form_view(request, form_id: str):
                     break
             else:
                 has_next = False
+            # #region agent log
+            try:
+                if filtrar_local:
+                    import json as _dbg_json, time as _dbg_time
+                    open(r'c:\Users\DelcoChile TI\Desktop\APPS PROG\DELCO_INVT\.cursor\debug-7618a8.log', 'a', encoding='utf-8').write(_dbg_json.dumps({'sessionId': '7618a8', 'hypothesisId': 'E', 'location': 'moreapp_registros_views.py:registros_form_view', 'message': 'busqueda local de registros', 'data': {'paginas_tope': _FILTRO_MAX_PAGES, 'tamano': page_size, 'leidos': len(collected), 'has_next': has_next, 'total': total, 'con_busqueda': bool(busqueda)}, 'timestamp': int(_dbg_time.time() * 1000)}) + '\n')
+            except Exception:
+                pass
+            # #endregion
         emails = []
         for item in collected:
             info = item.get("info") if isinstance(item.get("info"), dict) else {}
             emails.extend([info.get("userId") or "", info.get("email") or "", info.get("userName") or ""])
         usuarios = _usuarios_por_email(emails)
-        if tecnico or num_cliente:
-            collected = [item for item in collected if _item_matches_filtros(item, tecnico, num_cliente, usuarios)]
+        if filtrar_local:
+            collected = [
+                item
+                for item in collected
+                if _item_matches_filtros(item, tecnico, num_cliente, usuarios, busqueda)
+            ]
         registros = [_submission_row(item, labels, preview_keys, usuarios) for item in collected]
         if not ajax:
             try:
@@ -1151,6 +1194,7 @@ def registro_detail_view(request, form_id: str, submission_id: str):
 
     tecnico = (request.GET.get("tecnico") or request.GET.get("query") or "").strip()
     num_cliente = (request.GET.get("num_cliente") or "").strip()
+    busqueda = (request.GET.get("q") or "").strip()
     fecha_desde = (request.GET.get("fecha_desde") or "").strip()
     fecha_hasta = (request.GET.get("fecha_hasta") or "").strip()
     origen = (request.GET.get("origen") or "").strip()
@@ -1168,7 +1212,9 @@ def registro_detail_view(request, form_id: str, submission_id: str):
         "error": "",
         "raw_json": "",
         "origen": origen,
-        "filtros_qs": _filtros_qs(tecnico, num_cliente, fecha_desde, fecha_hasta, page if page else None, origen=origen),
+        "filtros_qs": _filtros_qs(
+            tecnico, num_cliente, fecha_desde, fecha_hasta, page if page else None, origen=origen, busqueda=busqueda
+        ),
         "catalogo_qs": _catalogo_qs_from_fechas(fecha_desde, fecha_hasta),
     }
     try:

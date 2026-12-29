@@ -277,6 +277,8 @@
     </div>
   </div>
 
+  {% include 'partials/_busqueda_rapida.html' with param='q' valor=q placeholder='Buscar cliente, técnico, formulario o serie…' %}
+
   <!-- Tabla -->
   <div class="card shadow-sm delco-panel-card">
     {% if puede_eliminar_reportes and registros %}

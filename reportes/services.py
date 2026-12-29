@@ -837,6 +837,17 @@ def report_clientes_ejecutado_no_actualizado(filters: Dict[str, Any]) -> ReportR
         .iterator(chunk_size=500)
     ):
         datos = reg.datos_procesados if isinstance(reg.datos_procesados, dict) else {}
+        # #region agent log
+        try:
+            if not str(datos.get('estado') or '').strip():
+                import json as _dbg_json, time as _dbg_time
+                _n = getattr(report_clientes_ejecutado_no_actualizado, '_dbg_vacios', 0) + 1
+                report_clientes_ejecutado_no_actualizado._dbg_vacios = _n
+                if _n <= 3:
+                    open(r'c:\Users\DelcoChile TI\Desktop\APPS PROG\DELCO_INVT\.cursor\debug-7618a8.log', 'a', encoding='utf-8').write(_dbg_json.dumps({'sessionId': '7618a8', 'runId': 'pre-fix', 'hypothesisId': 'A', 'location': 'reportes/services.py:report_clientes_ejecutado_no_actualizado', 'message': 'informe omitido por estado guardado vacio', 'data': {'pk': reg.pk, 'omitidos': _n}, 'timestamp': int(_dbg_time.time() * 1000)}) + '\n')
+        except Exception:
+            pass
+        # #endregion
         if not _es_ejecutado_moreapp(str(datos.get('estado') or '')):
             continue
         codigo = str(datos.get('cliente_codigo') or '').strip()

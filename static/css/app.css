@@ -1671,8 +1671,13 @@ td.cliente-numero-duplicado strong {
 }
 
 .delco-formato-muestra.is-req {
-  background: #c65911;
-  border-color: #c65911;
+  background: #548235;
+  border-color: #548235;
+}
+
+.delco-formato-muestra.is-comp {
+  background: #ffc000;
+  border-color: #ffc000;
 }
 
 .delco-formato-chips {
@@ -1700,13 +1705,23 @@ td.cliente-numero-duplicado strong {
 }
 
 .delco-formato-chip.is-req {
-  background: #c65911;
-  border-color: #c65911;
+  background: #548235;
+  border-color: #548235;
   color: #fff;
 }
 
 .delco-formato-chip.is-req b {
   color: rgba(255, 255, 255, 0.85);
+}
+
+.delco-formato-chip.is-comp {
+  background: #ffc000;
+  border-color: #ffc000;
+  color: #1f1f1f;
+}
+
+.delco-formato-chip.is-comp b {
+  color: rgba(0, 0, 0, 0.6);
 }
 
 .delco-formato-hoja {
@@ -1738,7 +1753,151 @@ td.cliente-numero-duplicado strong {
 }
 
 .delco-formato-tabla th.is-req {
-  background: #c65911;
+  background: #548235;
+}
+
+.delco-inv-scroll {
+  max-height: 70vh;
+  overflow: auto;
+}
+
+.delco-inv-scroll > table > thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.delco-tuto-mensaje {
+  min-height: 3.4rem;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.delco-tuto-etiqueta {
+  display: inline-block;
+  margin-right: 0.35rem;
+  padding: 0.05rem 0.5rem;
+  border-radius: 1rem;
+  background: #1f4e79;
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.delco-tuto-etiqueta.is-req { background: #548235; }
+.delco-tuto-etiqueta.is-comp { background: #ffc000; color: #1f1f1f; }
+.delco-tuto-etiqueta.is-mal { background: #b02a37; }
+
+.delco-tuto-hoja {
+  position: relative;
+  overflow-x: auto;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.4rem;
+}
+
+.delco-tuto-tabla {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.delco-tuto-tabla th,
+.delco-tuto-tabla td {
+  height: 2rem;
+  min-width: 6.5rem;
+  padding: 0.25rem 0.55rem;
+  border-right: 1px solid var(--bs-border-color);
+  border-bottom: 1px solid var(--bs-border-color);
+  background: var(--bs-body-bg);
+  color: var(--bs-body-color);
+}
+
+.delco-tuto-tabla th.is-req { background: #548235; color: #fff; }
+.delco-tuto-tabla th.is-comp { background: #ffc000; color: #1f1f1f; }
+.delco-tuto-tabla th.is-activa { box-shadow: inset 0 -4px 0 #0d6efd; }
+
+.delco-tuto-tabla .delco-tuto-letras td,
+.delco-tuto-tabla td.delco-tuto-num {
+  height: 1.5rem;
+  background: var(--bs-tertiary-bg);
+  color: var(--bs-secondary-color);
+  text-align: center;
+  font-size: 0.72rem;
+}
+
+.delco-tuto-tabla td.delco-tuto-num {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 2rem;
+}
+
+.delco-tuto-tabla td.is-activa { box-shadow: inset 0 0 0 2px #0d6efd; font-weight: 600; }
+.delco-tuto-tabla td.is-mal { box-shadow: inset 0 0 0 2px #dc3545; color: var(--bs-danger-text-emphasis); font-style: italic; }
+
+.delco-tuto-escribe {
+  display: inline-block;
+  animation: delco-tuto-escribe 0.9s steps(14, end) both;
+}
+
+@keyframes delco-tuto-escribe {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+
+.delco-tuto-avance {
+  height: 4px;
+  margin-top: 0.5rem;
+  border-radius: 2px;
+  background: var(--bs-secondary-bg);
+  overflow: hidden;
+}
+
+.delco-tuto-avance span {
+  display: block;
+  height: 100%;
+  background: #0d6efd;
+  transition: width 0.3s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .delco-tuto-escribe { animation: none; }
+  .delco-tuto-avance span { transition: none; }
+}
+
+.delco-busqueda-rapida {
+  flex: 1 1 18rem;
+  max-width: 28rem;
+}
+
+/* En las listas el buscador va solo, encima de la tabla. */
+.delco-busqueda-rapida.mb-3 {
+  width: min(100%, 28rem);
+}
+
+.delco-por-verificar-detalle > td {
+  background: rgba(255, 193, 7, 0.12) !important;
+  border-top: 0;
+  padding-top: 0.25rem;
+}
+
+.delco-por-verificar-texto {
+  display: block;
+  margin-top: 0.15rem;
+}
+
+.delco-aviso-campo {
+  color: var(--bs-danger);
+  font-size: 0.8rem;
+  margin-top: 0.15rem;
+}
+
+.delco-formato-tabla th.is-comp {
+  background: #ffc000;
+  color: #1f1f1f;
 }
 
 .delco-formato-tabla td {
@@ -1749,7 +1908,7 @@ td.cliente-numero-duplicado strong {
 .delco-formato-tabla td.is-lleno {
   color: var(--bs-body-color);
   font-weight: 600;
-  background: rgba(198, 89, 17, 0.08);
+  background: rgba(84, 130, 53, 0.1);
 }
 
 .delco-formato-notas {
@@ -4202,4 +4361,211 @@ a.delco-validacion-cifra:hover {
 
 .delco-validacion .delco-catalogo-filters {
   padding: 0.75rem 0.9rem;
+}
+
+/* Informe MoreApp: qué revisar, corregir y datos agrupados */
+.delco-revisar { border-left: 4px solid var(--bs-border-color); }
+.delco-revisar.is-aviso { border-left-color: #ffc107; }
+.delco-revisar.is-critica { border-left-color: #dc3545; }
+.delco-revisar.is-ok { border-left-color: #198754; }
+.delco-revisar.is-aviso h2 .bi { color: #b58100; }
+.delco-revisar.is-critica h2 .bi { color: #dc3545; }
+.delco-revisar.is-ok h2 .bi { color: #198754; }
+.delco-revisar-titulo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.delco-revisar:not([open]) > .delco-revisar-titulo { border-bottom: 0; }
+.delco-revisar-titulo::-webkit-details-marker { display: none; }
+.delco-revisar-chevron { transition: transform 0.15s ease; }
+.delco-revisar[open] > .delco-revisar-titulo .delco-revisar-chevron { transform: rotate(180deg); }
+.delco-revisar:not([open]) > .card-body { display: none; }
+.delco-informe-completo-titulo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+#informe-completo:not([open]) > .delco-informe-completo-titulo { border-bottom: 0; }
+.delco-informe-completo-titulo::-webkit-details-marker { display: none; }
+.delco-informe-completo-chevron { transition: transform 0.15s ease; }
+#informe-completo[open] > .delco-informe-completo-titulo .delco-informe-completo-chevron { transform: rotate(180deg); }
+
+.delco-revisar-lista {
+  margin: 0.75rem 0 0;
+  padding-left: 1.25rem;
+}
+
+.delco-revisar-lista > li + li {
+  margin-top: 0.9rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--bs-border-color);
+}
+
+.delco-revisar-hacer { color: var(--bs-secondary-color); }
+.delco-revisar-hacer span { font-weight: 600; }
+
+.delco-corregir {
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--bs-border-color);
+}
+
+.delco-corregir > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.delco-corregir-campos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.delco-corregir-campos .is-senalado .form-control,
+.delco-corregir-campos .is-senalado .form-select {
+  border-color: #ffc107;
+}
+
+.delco-datos-grupos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 1.25rem 2rem;
+}
+
+.delco-datos-lista { margin: 0; }
+
+.delco-datos-lista > div {
+  display: grid;
+  grid-template-columns: 45% 1fr;
+  gap: 0.75rem;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--bs-border-color);
+}
+
+.delco-datos-lista > div:last-child { border-bottom: 0; }
+
+.delco-datos-lista dt {
+  font-weight: 400;
+  color: var(--bs-secondary-color);
+}
+
+.delco-datos-lista dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* Informe: cada foto con el dato que respalda */
+.delco-seccion + .delco-seccion {
+  margin-top: 1.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--bs-border-color);
+}
+
+.delco-pares {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+.delco-par {
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.75rem;
+  overflow: hidden;
+  background: var(--bs-card-bg, var(--bs-body-bg));
+}
+
+.delco-par.is-doble { grid-column: span 2; }
+
+.delco-par-fotos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 1px;
+}
+
+.delco-par-foto {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+  cursor: zoom-in;
+}
+
+.delco-par-foto:focus-visible { outline: 3px solid var(--bs-primary); outline-offset: -3px; }
+
+.delco-par-foto img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: var(--bs-tertiary-bg);
+}
+
+.delco-par-titulo {
+  display: block;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.85rem;
+  color: var(--bs-secondary-color);
+}
+
+.delco-par-sin-foto { display: none; }
+.delco-par-foto.is-sin-foto { cursor: pointer; }
+.delco-par-foto.is-sin-foto img { display: none; }
+
+.delco-par-foto.is-sin-foto .delco-par-sin-foto {
+  display: grid;
+  place-content: center;
+  aspect-ratio: 4 / 3;
+  background: var(--bs-tertiary-bg);
+}
+
+.delco-par-datos {
+  margin: 0;
+  padding: 0.6rem 0.75rem 0.7rem;
+  border-top: 1px solid var(--bs-border-color);
+}
+
+.delco-par-datos > div + div { margin-top: 0.4rem; }
+.delco-par-datos dt { font-size: 0.8rem; font-weight: 400; color: var(--bs-secondary-color); }
+.delco-par-datos dd { margin: 0; font-size: 1.1rem; font-weight: 700; overflow-wrap: anywhere; }
+
+.delco-seccion-datos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 0 2rem;
+}
+
+.delco-pares + .delco-seccion-datos { margin-top: 1rem; }
+.delco-seccion-datos > div:last-child { border-bottom: 1px solid var(--bs-border-color); }
+
+/* Visor de fotos con zoom */
+.delco-foto-lightbox { overflow: hidden; }
+.delco-foto-lightbox-bar { z-index: 2; background: rgba(15, 36, 56, 0.85); }
+.delco-foto-nav { z-index: 2; }
+.delco-foto-lightbox-texto { min-width: 0; }
+.delco-foto-lightbox-dato { font-size: 1.05rem; font-weight: 700; overflow-wrap: anywhere; }
+.delco-foto-zoom-valor { min-width: 3.6rem; }
+
+.delco-foto-lightbox-img {
+  cursor: zoom-in;
+  touch-action: none;
+  user-select: none;
+  will-change: transform;
+}
+
+.delco-foto-lightbox.is-ampliada .delco-foto-lightbox-img { cursor: grab; }
+.delco-foto-lightbox.is-ampliada .delco-foto-lightbox-img:active { cursor: grabbing; }
+
+@media (max-width: 575.98px) {
+  .delco-pares { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
+  .delco-seccion-datos { grid-template-columns: 1fr; }
 }

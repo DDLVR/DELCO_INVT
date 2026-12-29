@@ -329,9 +329,9 @@ class ReportesSetMinimoPunto9Tests(TestCase):
 		from openpyxl import load_workbook
 
 		esperado = {
-			'medidor': ('Medidores', '#', 'Tipo Medidor', 12),
-			'sim': ('SIM', 'IMEI', 'MEDIDOR', 11),
-			'modem': ('Modems', 'MARCA', 'Proyecto', 18),
+			'medidor': ('Medidores', 'FECHA DE RECEPCION', 'CAJA', 12),
+			'sim': ('Sim', 'IMEI', 'PROYECTO', 14),
+			'modem': ('Modem', 'MARCA', 'Irregularidad', 19),
 		}
 		for tipo, (hoja, primera, ultima, total) in esperado.items():
 			response = self.client.get(reverse('inventario_plantilla') + '?tipo=' + tipo)

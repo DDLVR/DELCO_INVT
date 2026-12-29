@@ -1,9 +1,17 @@
-<div class="delco-foto-lightbox" id="delcoFotoLightbox" hidden>
+<div class="delco-foto-lightbox" id="delcoFotoLightbox" role="dialog" aria-modal="true" aria-labelledby="delcoFotoLightboxTitle" hidden>
   <div class="delco-foto-lightbox-bar">
-    <h2 class="h6 mb-0" id="delcoFotoLightboxTitle">Evidencia</h2>
+    <div class="delco-foto-lightbox-texto">
+      <h2 class="h6 mb-0" id="delcoFotoLightboxTitle">Evidencia</h2>
+      <div class="delco-foto-lightbox-dato" id="delcoFotoLightboxDato"></div>
+    </div>
     <div class="d-flex align-items-center gap-2">
-      <a class="btn btn-sm btn-light" id="delcoFotoLightboxDescargar" href="#" download data-delco-full-nav="1">
-        <i class="bi bi-download"></i> Descargar
+      <div class="btn-group btn-group-sm" role="group" aria-label="Zoom">
+        <button type="button" class="btn btn-light" data-delco-zoom="-1" aria-label="Alejar" title="Alejar"><i class="bi bi-zoom-out"></i></button>
+        <button type="button" class="btn btn-light delco-foto-zoom-valor" data-delco-zoom="0" title="Ver completa" aria-live="polite">100%</button>
+        <button type="button" class="btn btn-light" data-delco-zoom="1" aria-label="Acercar" title="Acercar"><i class="bi bi-zoom-in"></i></button>
+      </div>
+      <a class="btn btn-sm btn-light" id="delcoFotoLightboxDescargar" href="#" download data-delco-full-nav="1" title="Descargar">
+        <i class="bi bi-download"></i><span class="d-none d-sm-inline"> Descargar</span>
       </a>
       <button type="button" class="btn-close btn-close-white" data-delco-foto-close aria-label="Cerrar"></button>
     </div>
@@ -11,7 +19,7 @@
   <button type="button" class="delco-foto-nav delco-foto-prev d-none" data-delco-foto-prev aria-label="Foto anterior">
     <i class="bi bi-chevron-left"></i>
   </button>
-  <img class="delco-foto-lightbox-img" alt="">
+  <img class="delco-foto-lightbox-img" alt="" draggable="false">
   <button type="button" class="delco-foto-nav delco-foto-next d-none" data-delco-foto-next aria-label="Foto siguiente">
     <i class="bi bi-chevron-right"></i>
   </button>
@@ -24,19 +32,65 @@
   document.body.appendChild(box);
   var img = box.querySelector('.delco-foto-lightbox-img');
   var title = document.getElementById('delcoFotoLightboxTitle');
+  var dato = document.getElementById('delcoFotoLightboxDato');
+  var zoomValor = box.querySelector('.delco-foto-zoom-valor');
   var prevBtn = box.querySelector('[data-delco-foto-prev]');
   var nextBtn = box.querySelector('[data-delco-foto-next]');
   var closeBtn = box.querySelector('[data-delco-foto-close]');
   var downloadBtn = document.getElementById('delcoFotoLightboxDescargar');
   var index = 0;
+  var origen = null;
 
-  function show(i) {
-    index = (i + thumbs.length) % thumbs.length;
+  // ---- Zoom: x/y desplazan la foto desde el centro; escala 1 = foto completa ----
+  var MAXIMO = 8;
+  var escala = 1, x = 0, y = 0;
+  var punteros = {};
+  var movido = false;
+  var pellizco = 0;
+
+  function pintar() {
+    // Con offsetWidth no influye el zoom: no se puede arrastrar la foto fuera de la vista.
+    var topeX = Math.max(0, (img.offsetWidth * escala - box.clientWidth) / 2 + 40);
+    var topeY = Math.max(0, (img.offsetHeight * escala - box.clientHeight) / 2 + 80);
+    if (escala <= 1) { topeX = 0; topeY = 0; }
+    x = Math.min(topeX, Math.max(-topeX, x));
+    y = Math.min(topeY, Math.max(-topeY, y));
+    img.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + escala + ')';
+    box.classList.toggle('is-ampliada', escala > 1);
+    zoomValor.textContent = Math.round(escala * 100) + '%';
+  }
+
+  function completa() {
+    escala = 1; x = 0; y = 0;
+    pintar();
+  }
+
+  function acercar(nueva, clienteX, clienteY) {
+    nueva = Math.min(MAXIMO, Math.max(1, nueva));
+    var r = img.getBoundingClientRect();
+    var dx = (clienteX === undefined ? box.clientWidth / 2 : clienteX) - (r.left + r.width / 2);
+    var dy = (clienteY === undefined ? box.clientHeight / 2 : clienteY) - (r.top + r.height / 2);
+    // El punto bajo el cursor queda quieto.
+    x -= dx * (nueva / escala - 1);
+    y -= dy * (nueva / escala - 1);
+    escala = nueva;
+    pintar();
+  }
+
+  function sirve(link) {
+    return !link.classList.contains('is-sin-foto');
+  }
+
+  function show(i, paso) {
+    var total = thumbs.length;
+    index = (i + total) % total;
+    for (var n = 0; n < total && !sirve(thumbs[index]); n++) index = (index + (paso || 1) + total) % total;
     var link = thumbs[index];
-    var thumb = link.querySelector('img');
-    img.src = (thumb && thumb.currentSrc) || link.getAttribute('href');
+    completa();
+    img.src = link.getAttribute('href');
     img.alt = link.getAttribute('data-title') || '';
     title.textContent = link.getAttribute('data-title') || 'Evidencia';
+    dato.textContent = link.getAttribute('data-dato') || '';
     if (downloadBtn) {
       var descarga = link.getAttribute('data-download') || link.getAttribute('href') || '';
       downloadBtn.href = descarga || '#';
@@ -48,40 +102,106 @@
   }
 
   function openAt(i) {
-    show(i);
+    origen = thumbs[i];
     box.hidden = false;
+    show(i);
     document.body.classList.add('delco-foto-lightbox-open');
     closeBtn.focus();
   }
 
   function closeBox() {
     box.hidden = true;
+    punteros = {};
     document.body.classList.remove('delco-foto-lightbox-open');
+    if (origen) origen.focus({ preventScroll: true });
   }
 
   thumbs.forEach(function (link, i) {
     link.addEventListener('click', function (event) {
+      if (!sirve(link)) return;
       event.preventDefault();
       openAt(i);
     });
   });
-  prevBtn.addEventListener('click', function (event) {
-    event.stopPropagation();
-    show(index - 1);
-  });
-  nextBtn.addEventListener('click', function (event) {
-    event.stopPropagation();
-    show(index + 1);
-  });
+  prevBtn.addEventListener('click', function () { show(index - 1, -1); });
+  nextBtn.addEventListener('click', function () { show(index + 1, 1); });
   closeBtn.addEventListener('click', closeBox);
   box.addEventListener('click', function (event) {
-    if (event.target === box) closeBox();
+    var boton = event.target.closest('[data-delco-zoom]');
+    if (boton) {
+      var paso = Number(boton.getAttribute('data-delco-zoom'));
+      if (paso) acercar(escala * (paso > 0 ? 1.5 : 1 / 1.5)); else completa();
+      return;
+    }
+    if (event.target === box && !movido) closeBox();
   });
+
+  box.addEventListener('wheel', function (event) {
+    event.preventDefault();
+    acercar(escala * Math.exp(-event.deltaY * (event.deltaMode ? 0.05 : 0.002)), event.clientX, event.clientY);
+  }, { passive: false });
+
+  function lista() {
+    return Object.keys(punteros).map(function (id) { return punteros[id]; });
+  }
+
+  function distancia(p) {
+    return Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
+  }
+
+  box.addEventListener('pointerdown', function (event) {
+    movido = false;
+    if (event.target !== img) return;
+    event.preventDefault();
+    img.setPointerCapture(event.pointerId);
+    punteros[event.pointerId] = { x: event.clientX, y: event.clientY, inicioX: event.clientX, inicioY: event.clientY };
+    var p = lista();
+    if (p.length === 2) pellizco = distancia(p);
+  });
+  img.addEventListener('pointermove', function (event) {
+    var actual = punteros[event.pointerId];
+    if (!actual) return;
+    var dx = event.clientX - actual.x;
+    var dy = event.clientY - actual.y;
+    actual.x = event.clientX;
+    actual.y = event.clientY;
+    if (Math.hypot(actual.x - actual.inicioX, actual.y - actual.inicioY) > 6) movido = true;
+    var p = lista();
+    if (p.length === 2) {
+      var nueva = distancia(p);
+      movido = true;
+      x += dx / 2;
+      y += dy / 2;
+      if (pellizco) acercar(escala * nueva / pellizco, (p[0].x + p[1].x) / 2, (p[0].y + p[1].y) / 2);
+      pellizco = nueva;
+    } else if (escala > 1) {
+      x += dx;
+      y += dy;
+      pintar();
+    }
+  });
+  function soltar(event) {
+    if (!punteros[event.pointerId]) return;
+    delete punteros[event.pointerId];
+    pellizco = 0;
+    if (event.type === 'pointerup' && !movido && !lista().length) {
+      // Un clic o toque: acerca ahí mismo, o vuelve a la foto completa.
+      if (escala > 1) completa(); else acercar(2.5, event.clientX, event.clientY);
+    }
+  }
+  img.addEventListener('pointerup', soltar);
+  img.addEventListener('pointercancel', soltar);
+  img.addEventListener('load', pintar);
+  window.addEventListener('resize', function () { if (!box.hidden) pintar(); });
+
   document.addEventListener('keydown', function (event) {
     if (box.hidden) return;
     if (event.key === 'Escape') closeBox();
-    if (event.key === 'ArrowLeft') show(index - 1);
-    if (event.key === 'ArrowRight') show(index + 1);
+    if (event.key === 'ArrowLeft') show(index - 1, -1);
+    if (event.key === 'ArrowRight') show(index + 1, 1);
+    if (event.key === '+') acercar(escala * 1.5);
+    if (event.key === '-') acercar(escala / 1.5);
+    if (event.key === '0') completa();
   });
 })();
 </script>

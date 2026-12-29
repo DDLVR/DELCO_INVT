@@ -53,6 +53,29 @@ _IMAGE_HINTS = (
     "evidencia",
     "fachada",
 )
+# Campos de foto cuyo nombre no lo dice (MoreApp no informa el tipo del archivo).
+# ``file`` y ``displayOT1`` no van: traen archivos de datos.
+_CAMPOS_FOTO = {
+    "telemetriaencontrada",
+    "numerodemodemdejado",
+    "condiciondetelemetriadejado",
+    "diagramafasorialdelmedidordejado",
+    "cableadodejado",
+    "medidoractivolecturaderespaldo",
+    "medidorreactivolecturarespaldo",
+    "medidornuevo",
+    "certificado",
+    "lecturatotal1",
+    "lecturat11",
+    "lecturat21",
+    "lecturat31",
+    "ndeseriemedidor",
+    "antenainstaladafinal",
+    "alambradoecontrado",
+    "alambradodejado",
+    "alambradonormalizado",
+    "repoconinstrumento",
+}
 _TEXT_HINTS = ("csv", "txt", "log", "formato")
 _TEXT_PRINTABLE = set("\t\n\r") | set(chr(c) for c in range(32, 127))
 
@@ -143,7 +166,7 @@ def _kind_archivo(nombre: str, content_type: str, field_key: str = "") -> str:
         return "text"
     if any(hint in key for hint in _TEXT_HINTS) and not any(hint in key for hint in _IMAGE_HINTS):
         return "text"
-    if any(hint in key for hint in _IMAGE_HINTS):
+    if key in _CAMPOS_FOTO or any(hint in key for hint in _IMAGE_HINTS):
         return "image"
     return "file"
 

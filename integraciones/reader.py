@@ -80,6 +80,38 @@ def _append_descripcion_alerta(registro, detalle: str) -> None:
     registro.descripcion_alerta = f'{actual} | {nuevo}'
 
 
+def correcciones_del_registro(registro) -> Dict[str, Any]:
+    """Correcciones del administrativo: {campo: {'valor', 'original', 'por', 'fecha'}}."""
+    datos = getattr(registro, 'datos_procesados', None)
+    correcciones = datos.get('correcciones') if isinstance(datos, dict) else None
+    return correcciones if isinstance(correcciones, dict) else {}
+
+
+def aplicar_correcciones(registro, datos_norm: Dict[str, Any]) -> Dict[str, Any]:
+    """Pone las correcciones sobre lo leído del formulario. El JSON original no se toca."""
+    correcciones = correcciones_del_registro(registro)
+    if not correcciones or not isinstance(datos_norm, dict):
+        return datos_norm
+    datos = dict(datos_norm)
+    for campo, detalle in correcciones.items():
+        valor = _as_text(detalle.get('valor')) if isinstance(detalle, dict) else ''
+        if valor:
+            datos[campo] = valor
+    codigo = _as_text(correcciones.get('cliente_codigo', {}).get('valor')) if isinstance(
+        correcciones.get('cliente_codigo'), dict) else ''
+    if codigo:
+        # Nombre y dirección del formulario son del cliente equivocado: no deben llegar a la ficha del correcto.
+        from clientes.models import Cliente
+
+        cliente = Cliente.objects.filter(activo=True, numero_cliente__iexact=codigo).first()
+        datos['cliente_nombre'] = _as_text(getattr(cliente, 'customer_name', ''))
+        for campo in ('cliente_direccion', 'cliente_comuna', 'empresa'):
+            datos[campo] = ''
+        if 'nro_cliente' in datos:
+            datos['nro_cliente'] = codigo
+    return datos
+
+
 def _finalizar_datos_procesados(
     datos_norm: Dict[str, Any],
     payload: Dict[str, Any],
@@ -104,6 +136,9 @@ def _finalizar_datos_procesados(
     )
     if resumen_operativo is not None:
         enriquecidos = {**enriquecidos, 'resultado_operativo': resumen_operativo}
+    correcciones = correcciones_del_registro(registro)
+    if correcciones:
+        enriquecidos = {**enriquecidos, 'correcciones': correcciones}
 
     if registro is not None and getattr(registro, 'orden_id', None):
         try:
@@ -2115,32 +2150,50 @@ def _extraer_mantenimiento(data: dict, info: dict, meta: dict) -> Dict[str, Any]
     acceso directo a las claves reales del JSON.
     """
     campos = _bloque_data(data)
-    cli_man = _dict_o_vacio(campos.get('clienteParaMantenimiento'))
-    tecnico = _dict_o_vacio(campos.get('tecnicoResponsable'))
-    asistente = _dict_o_vacio(campos.get('tecnicoAsistente'))
+    cli_man = _dict_o_vacio(campos.get('clienteParaMantenimiento') or campos.get('Buscar_cliente'))
+    tecnico = _dict_o_vacio(campos.get('tecnicoResponsable') or campos.get('Técnico_Responsable'))
+    asistente = _dict_o_vacio(campos.get('tecnicoAsistente') or campos.get('Técnico_asistente'))
     location_str = _texto_location(campos.get('location'))
 
+    # #region agent log
+    try:
+        import json as _dbg_json, time as _dbg_time
+        _salida = {
+            'form': (info.get('formName') or '')[:80],
+            'tiene_Estado': 'Estado' in campos,
+            'tiene_estado': 'estado' in campos,
+            'estado_vacio': not bool(_as_text(_primer_campo(campos, 'estado', 'Estado'))),
+            'tiene_numeroModemDejado': bool(_as_text(campos.get('numeroModemDejado'))),
+            'tiene_numeroDeModemDejado': bool(_as_text(campos.get('numeroDeModemDejado'))),
+            'modem_dejado_vacio': not bool(_as_text(campos.get('numeroModemDejado'))),
+            'tiene_Buscar_cliente': isinstance(campos.get('Buscar_cliente'), dict),
+            'cliente_vacio': not bool(_codigo_cliente_desde_campos(campos)),
+        }
+        open(r'c:\Users\DelcoChile TI\Desktop\APPS PROG\DELCO_INVT\.cursor\debug-7618a8.log', 'a', encoding='utf-8').write(_dbg_json.dumps({'sessionId': '7618a8', 'hypothesisId': 'B', 'location': 'reader.py:_extraer_mantenimiento', 'message': 'claves extraidas del mantenimiento', 'data': _salida, 'timestamp': int(_dbg_time.time() * 1000)}) + '\n')
+    except Exception:
+        pass
+    # #endregion
     return {
         'form_name': info.get('formName', ''),
         'formulario_canonico': 'MANTENIMIENTO_TELEMETRIA_V3',
         'fecha_registro': meta.get('registrationDate') or info.get('date') or '',
         'serial_number': _as_text(cli_man.get('NROAPARATO') or campos.get('medidor') or campos.get('nroAparato')),
         'empresa': '',
-        'actividad': _as_text(campos.get('tipoDeIncidencia')),
-        'estado': _as_text(campos.get('estado')),
+        'actividad': _as_text(_primer_campo(campos, 'tipoDeIncidencia', 'Diagnostico_Mantenimiento')),
+        'estado': _as_text(_primer_campo(campos, 'estado', 'Estado')),
         'cliente_codigo': _codigo_cliente_desde_campos(campos),
         'cliente_nombre': _as_text(cli_man.get('NOMBRE') or campos.get('nombreCliente')),
         'cliente_direccion': _as_text(cli_man.get('DIRECCION')),
         'cliente_comuna': _as_text(cli_man.get('COMUNA')),
-        'trabajo': _as_text(campos.get('tipoDeIncidencia')),
+        'trabajo': _as_text(_primer_campo(campos, 'tipoDeIncidencia', 'Trabajo_Realizado_Mantenimiento')),
         'con_sim': '',
         'tipo_telemetria': '',
         'tecnico_responsable': _as_text(
-            tecnico.get('NOMBRES') or tecnico.get('nombres') or campos.get('tecnicoResponsable')
+            tecnico.get('NOMBRES') or tecnico.get('nombres') or tecnico.get('nombre') or campos.get('tecnicoResponsable')
         ),
-        'tecnico_asistente': _as_text(asistente.get('NOMBRES') or asistente.get('nombres')),
+        'tecnico_asistente': _as_text(asistente.get('NOMBRES') or asistente.get('nombres') or asistente.get('nombre')),
         'observacion': _as_text(campos.get('observacion')),
-        'fecha_trabajo': _as_text(campos.get('fechaDeLaVisita')),
+        'fecha_trabajo': _as_text(_primer_campo(campos, 'fechaDeLaVisita', 'Fecha')),
         'location': location_str,
         'nro_cliente': _as_text(cli_man.get('NROCLIENTE') or _codigo_cliente_desde_campos(campos)),
         'nro_aparato': _as_text(cli_man.get('NROAPARATO')),
@@ -2159,8 +2212,8 @@ def _extraer_mantenimiento(data: dict, info: dict, meta: dict) -> Dict[str, Any]
         'contacto_telefono': _as_text(campos.get('telefono')),
         'contacto_correo': _as_text(campos.get('correo')),
         'datos_medidor_correctos': _as_text(campos.get('datosDelMedidorSonCorrectos')),
-        'diagnostico': _as_text(campos.get('diagnostico')),
-        'trabajo_principal': _as_text(campos.get('trabajoPrincipal')),
+        'diagnostico': _as_text(_primer_campo(campos, 'diagnostico', 'Diagnostico_Mantenimiento')),
+        'trabajo_principal': _as_text(_primer_campo(campos, 'trabajoPrincipal', 'Trabajo_Realizado_Mantenimiento')),
         'cliente_consumo_no_registrado': _as_text(campos.get('clienteTieneConsumoDeEnergiaNORegistrado')),
         'modem_encontrado': _as_text(campos.get('numeroDeModemEncontrado')),
         'modem_dejado': _as_text(campos.get('numeroModemDejado')),
@@ -2169,7 +2222,8 @@ def _extraer_mantenimiento(data: dict, info: dict, meta: dict) -> Dict[str, Any]
         'puerto_dejado': _as_text(campos.get('puertoDejado')),
         'nombre_autoriza': _as_text(campos.get('nombreDeQuienAutoriza')),
         'cambio_medidor': _as_text(campos.get('SeRealizoUnCambioFisicoDeMedidorEnEstaVisita')),
-        'medidor_encontrado_numero': _as_text(campos.get('numeroDeMedidorEncontrado')),
+        'medidor_encontrado_numero': _as_text(_primer_campo(
+            campos, 'numeroDeMedidorEncontrado', 'numeroDeMedidorEncontradoActivo')),
         'medidor_dejado_numero': _as_text(campos.get('numeroDeMedidorDejado')),
         'marca_medidor_dejado': _as_text(campos.get('marcaDeMedidorDejado')),
         'sim_accion': _as_text(campos.get('accionRealizadaSobreSimCard')),
@@ -2260,6 +2314,21 @@ def _bloque_data(data):
     return campos if isinstance(campos, dict) else {}
 
 
+def _primer_campo(campos, *nombres):
+    """Primer valor presente. El informe Delco escribe Estado; Mantenimiento V3 escribe estado."""
+    if not isinstance(campos, dict):
+        return ''
+    for nombre in nombres:
+        valor = campos.get(nombre)
+        if valor not in (None, '', []):
+            return valor
+    buscados = {_normalizar_texto(nombre).replace(' ', '') for nombre in nombres}
+    for clave, valor in campos.items():
+        if _normalizar_texto(clave).replace(' ', '') in buscados and valor not in (None, '', []):
+            return valor
+    return ''
+
+
 def _dict_o_vacio(valor):
     """Dict de MoreApp, o {}. Reutilizar: info, meta o un campo objeto. No inventa claves."""
     return valor if isinstance(valor, dict) else {}
@@ -2270,7 +2339,7 @@ def _bloques_busqueda_cliente(campos: dict) -> list:
     if not isinstance(campos, dict):
         return []
     bloques = []
-    for clave in ('buscar', 'buscarCliente', 'clienteParaMantenimiento'):
+    for clave in ('buscar', 'buscarCliente', 'clienteParaMantenimiento', 'Buscar_cliente'):
         bloque = campos.get(clave)
         if isinstance(bloque, dict):
             bloques.append(bloque)
@@ -2291,6 +2360,9 @@ def _codigo_cliente_desde_campos(campos: dict) -> str:
 
 def cliente_codigo_desde_informe(registro) -> str:
     """Nº cliente visible: prioriza NROCLIENTE del formulario MoreApp."""
+    corregido = correcciones_del_registro(registro).get('cliente_codigo')
+    if isinstance(corregido, dict) and _as_text(corregido.get('valor')):
+        return _as_text(corregido.get('valor'))
     raw = getattr(registro, 'datos_recibidos', None)
     campos = _bloque_data(raw if isinstance(raw, dict) else {})
     for bloque in _bloques_busqueda_cliente(campos):
@@ -2304,6 +2376,31 @@ def cliente_codigo_desde_informe(registro) -> str:
         if valor:
             return valor
     return _codigo_cliente_desde_campos(campos)
+
+
+def cliente_visible_desde_informe(registro) -> Tuple[str, str]:
+    """(N°, nombre) para mostrar. Si faltan, los busca donde los ponen otros formularios.
+
+    Solo para pantalla: el inventario sigue usando el código de siempre.
+    """
+    codigo = cliente_codigo_desde_informe(registro)
+    datos = registro.datos_procesados if isinstance(getattr(registro, 'datos_procesados', None), dict) else {}
+    nombre = _as_text(datos.get('cliente_nombre'))
+    if codigo or nombre:
+        return codigo, nombre
+    raw = getattr(registro, 'datos_recibidos', None)
+    campos = _bloque_data(raw if isinstance(raw, dict) else {})
+    for clave in ('cliente1', 'cliente', 'buscarCliente', 'cuenta'):
+        valor = campos.get(clave)
+        if isinstance(valor, dict):
+            por_clave = {str(k).lower(): _as_text(v) for k, v in valor.items()}
+            codigo = next((por_clave[k] for k in ('cuenta', 'nrocliente', 'cliente', 'cliente1') if por_clave.get(k)), '')
+            nombre = next((por_clave[k] for k in ('nombrecliente', 'nombre', 'cliente2') if por_clave.get(k)), '')
+        else:
+            codigo = _as_text(valor)
+        if codigo or nombre:
+            return codigo, nombre
+    return '', ''
 
 
 def _texto_location(valor) -> str:
@@ -2633,7 +2730,7 @@ def _detectar_alerta_doble_trabajo(submission_id: str, datos: Dict[str, Any]) ->
             desc = (
                 f'Posible doble trabajo — Cliente: {cliente} | '
                 f'Actividad: {trabajo} | Severidad: {severidad} | '
-                f'Registro anterior: #{candidato.numero_correlativo} '
+                f'Registro anterior: #{candidato.numero_correlativo or candidato.pk} '
                 f'({candidato.fecha_recepcion.strftime("%d/%m/%Y %H:%M")})'
             )
             return True, desc
@@ -2906,7 +3003,7 @@ def _procesar_json(
             resultado['mensaje'] = f'Ya existe registro con id={submission_id}'
             return resultado
         try:
-            datos_norm = _extraer_datos_normalizados(data)
+            datos_norm = aplicar_correcciones(existente, _extraer_datos_normalizados(data))
             resumen_operativo = _aplicar_actualizaciones_operativas(
                 registro=existente,
                 payload=data,
@@ -3089,7 +3186,7 @@ def procesar_payload_moreapp(
             )
             return resultado
         try:
-            datos_norm = _extraer_datos_normalizados(data)
+            datos_norm = aplicar_correcciones(existente, _extraer_datos_normalizados(data))
             resumen_operativo = {}
             if aplicar_operativo:
                 resumen_operativo = _aplicar_actualizaciones_operativas(
@@ -3220,7 +3317,7 @@ def reprocesar_registro_moreapp(registro) -> Dict[str, Any]:
         }
 
     nombre_formulario = registro.nombre_formulario or data.get('info', {}).get('formName', '')
-    datos_norm = _extraer_datos_normalizados(data)
+    datos_norm = aplicar_correcciones(registro, _extraer_datos_normalizados(data))
 
     # Si el informe ya movió equipos o la ficha, un reproceso sin novedades no borra ese antecedente
     # (la protección contra visitas antiguas depende de actualizo_equipos).
@@ -3286,6 +3383,37 @@ def reprocesar_registro_moreapp(registro) -> Dict[str, Any]:
         'message': msg,
         'resumen': resumen,
     }
+
+
+def revisar_sin_aplicar(registro) -> Optional[Dict[str, Any]]:
+    """Simula la validación y deshace todo: dice qué problemas aparecerían, sin guardar nada.
+
+    None si no hay datos para simular o si la simulación falla.
+    """
+    from ordenes_trabajo.models import IntegracionMoreApp
+
+    data = registro.datos_recibidos if isinstance(registro.datos_recibidos, dict) else {}
+    if not isinstance(data.get('data'), dict) or not data.get('data'):
+        return None
+    try:
+        with transaction.atomic():
+            copia = IntegracionMoreApp.objects.get(pk=registro.pk)
+            # Sin carpeta no se copian PDF: un archivo escrito no se desharía con el rollback.
+            copia.ruta_carpeta = ''
+            copia.alerta_doble_trabajo = False
+            copia.descripcion_alerta = ''
+            resumen = _aplicar_actualizaciones_operativas(
+                registro=copia,
+                payload=data,
+                datos_norm=aplicar_correcciones(registro, _extraer_datos_normalizados(data)),
+                nombre_formulario=registro.nombre_formulario or _dict_o_vacio(data.get('info')).get('formName', ''),
+            )
+            resultado = {'resumen': resumen, 'descripcion_alerta': copia.descripcion_alerta or ''}
+            transaction.set_rollback(True)
+        return resultado
+    except Exception:
+        logger.exception('No se pudo revisar el informe MoreApp %s sin aplicarlo', registro.pk)
+        return None
 
 
 def _vincular_tarea_moreapp(registro) -> None:

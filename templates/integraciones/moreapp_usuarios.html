@@ -90,6 +90,8 @@
     </div>
   </div>
 
+  {% include 'partials/_busqueda_rapida.html' with param='query' valor=query placeholder='Buscar nombre, correo o técnico…' %}
+
   <div class="delco-catalogo-panel">
     {% csrf_token %}
     {% if not tecnicos %}

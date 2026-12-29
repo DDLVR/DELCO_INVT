@@ -251,6 +251,8 @@
       </div>
   </div>
 
+  {% include 'partials/_busqueda_rapida.html' with param='buscar' valor=request.GET.buscar placeholder='Buscar título, mensaje, proyecto…' %}
+
   <div class="delco-catalogo-panel">
     <div class="delco-catalogo-panel-head">
       <div class="d-flex flex-wrap align-items-center gap-2">

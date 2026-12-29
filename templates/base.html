@@ -137,7 +137,7 @@
 
 <body class="bg-body-tertiary delco-app overflow-x-hidden">
 <script>try{if(localStorage.getItem('delco-sidebar-collapsed')==='1'){document.body.classList.add('delco-sidebar-collapsed');}}catch(e){}</script>
-<script src="{% static 'js/delco_nav_guard.js' %}?v=shell8"></script>
+  <script src="{% static 'js/delco_nav_guard.js' %}?v=shell9d"></script>
 
   <!-- Navbar -->
   {% include "partials/navbar.html" %}
@@ -210,11 +210,12 @@
   <script src="{% static 'js/delco_autocomplete.js' %}"></script>
   <script src="{% static 'js/delco_ux.js' %}?v={{ delco_js_v|default:'1' }}"></script>
   <script src="{% static 'js/delco_filtros.js' %}?v=filtros5"></script>
+  <script src="{% static 'js/delco_busqueda.js' %}?v=busqueda1d"></script>
   <script src="{% static 'js/delco_rut.js' %}"></script>
   <script src="{% static 'js/delco_charts.js' %}"></script>
   {% if request.user.is_authenticated %}
   {% if request.user.rol == 'ADMIN' or request.user.rol == 'ADMINISTRATIVO' %}
-  <script src="{% static 'js/delco_moreapp_live.js' %}?v=live4"></script>
+  <script src="{% static 'js/delco_moreapp_live.js' %}?v=live5"></script>
   <script>
   (function () {
     if (!window.DelcoMoreAppLive || document.getElementById('js-validacion-live')) return;

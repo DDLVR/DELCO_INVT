@@ -1,0 +1,98 @@
+{% if revision.problemas or registro.estado_revision == 'PENDIENTE' or registro.estado_revision == 'CON_ADVERTENCIA' %}
+<details class="card shadow-sm mb-4 delco-panel-card delco-revisar{% if es_alerta_critica %} is-critica{% elif revision.problemas %} is-aviso{% elif revision.revisado %} is-ok{% endif %}" id="que-revisar">
+  <summary class="card-header delco-card-header-muted py-2 delco-revisar-titulo">
+    <h2 class="h6 mb-0">
+      {% if revision.problemas %}
+      <i class="bi bi-exclamation-triangle-fill"></i>
+      {% if registro.estado_revision == 'REVISADO' or registro.estado_revision == 'DESCARTADO' %}Quedó pendiente en este informe{% else %}{{ revision.problemas|length }} punto{{ revision.problemas|length|pluralize }} por revisar antes de validar{% endif %}
+      {% elif revision.revisado %}
+      <i class="bi bi-check-circle-fill"></i> No encontramos problemas en este informe
+      {% else %}
+      <i class="bi bi-info-circle"></i> Este informe no tiene advertencias registradas
+      {% endif %}
+    </h2>
+    <i class="bi bi-chevron-down delco-revisar-chevron" aria-hidden="true"></i>
+  </summary>
+  <div class="card-body">
+    {% if revision.problemas %}
+    <ol class="delco-revisar-lista">
+      {% for p in revision.problemas %}
+      <li>
+        <strong>{{ p.titulo }}</strong>
+        <div>{{ p.explicacion }}</div>
+        <div class="delco-revisar-hacer"><span>Qué hacer:</span> {{ p.hacer }}</div>
+        {% if p.enlace_url or p.inventario_url %}
+        <div class="d-flex flex-wrap gap-2 mt-2">
+          {% if p.enlace_url %}<a class="btn btn-sm btn-outline-primary" href="{{ p.enlace_url }}">{{ p.enlace_texto }}</a>{% endif %}
+          {% if p.inventario_url and mostrar_panel_operativo %}<a class="btn btn-sm btn-outline-secondary" href="{{ p.inventario_url }}"><i class="bi bi-search"></i> Buscar en inventario</a>{% endif %}
+        </div>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ol>
+    {% elif revision.revisado %}
+    <p class="small text-muted mb-0">Lo comparamos con el inventario y los clientes de ahora. Revisa las fotos y valídalo.</p>
+    {% if revision.resueltos %}
+    <p class="small mb-0 mt-2"><i class="bi bi-clock-history"></i> Figura «Con advertencia» por algo que hoy ya no ocurre: {{ revision.resueltos|join:"; " }}.</p>
+    {% endif %}
+    {% endif %}
+
+    {% for aviso in revision.avisos %}
+    <p class="small mb-0 mt-2"><i class="bi bi-info-circle"></i> {{ aviso }}</p>
+    {% endfor %}
+
+    {% if puede_corregir %}
+    {% if revision.revisado %}
+    <p class="small text-muted mb-0 mt-2">
+      Al validar:
+      {% if revision.resumen.movimientos_generados %}se registrar{{ revision.resumen.movimientos_generados|pluralize:"á,án" }} {{ revision.resumen.movimientos_generados }} movimiento{{ revision.resumen.movimientos_generados|pluralize }} de inventario.{% else %}no se moverá ningún equipo.{% endif %}
+      {% if revision.resumen.equipos_alta_automatica %}Se crear{{ revision.resumen.equipos_alta_automatica|length|pluralize:"á,án" }} en inventario: {% for alta in revision.resumen.equipos_alta_automatica %}{{ alta.tipo|lower }} {{ alta.identificador }}{% if not forloop.last %}, {% endif %}{% endfor %}.{% endif %}
+    </p>
+    {% endif %}
+    <details class="delco-corregir mt-3"{% if revision.problemas or hay_correcciones %} open{% endif %}>
+      <summary><i class="bi bi-pencil-square"></i> Corregir datos del informe</summary>
+      <form method="post" action="{% url 'moreapp_corregir' registro.pk %}" class="mt-3">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <div class="delco-corregir-campos">
+          {% for campo in campos_correccion %}
+          <div class="{% if campo.senalado %}is-senalado{% endif %}">
+            <label class="form-label small mb-1" for="corregir-{{ campo.clave }}">
+              {{ campo.etiqueta }}{% if campo.senalado %} <span class="badge bg-warning text-dark">Revisar</span>{% endif %}
+            </label>
+            {% if campo.opciones %}
+            <select class="form-select form-select-sm" id="corregir-{{ campo.clave }}" name="{{ campo.clave }}" data-orden-lista="no">
+              {% if not campo.original %}<option value="">Sin dato</option>{% endif %}
+              {% for opcion in campo.opciones %}
+              <option value="{{ opcion }}"{% if opcion == campo.valor %} selected{% endif %}>{{ opcion }}</option>
+              {% endfor %}
+            </select>
+            {% else %}
+            <input type="text" class="form-control form-control-sm" id="corregir-{{ campo.clave }}" name="{{ campo.clave }}"
+                   value="{{ campo.valor }}" maxlength="120" autocomplete="off"{% if campo.clave == 'tecnico_responsable' %} list="corregir-tecnicos"{% endif %}>
+            {% endif %}
+            {% if campo.corregido %}
+            <div class="form-text">En el informe: {{ campo.original|default:"sin dato" }}{% if campo.por %} · Corrigió {{ campo.por }}{% endif %}</div>
+            {% endif %}
+          </div>
+          {% endfor %}
+        </div>
+        <datalist id="corregir-tecnicos">
+          {% for nombre in tecnicos_opciones %}<option value="{{ nombre }}"></option>{% endfor %}
+        </datalist>
+        <div class="d-flex flex-wrap align-items-center gap-3 mt-3">
+          <button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-check2"></i> Guardar corrección</button>
+          <span class="small text-muted">
+            Guardar no mueve inventario: eso ocurre al validar. Para volver al dato del informe, deja el campo vacío.
+            Si no había equipo, escribe «sin módem» o «sin medidor».
+          </span>
+        </div>
+        {% if registro.actualizo_equipos %}
+        <p class="small text-danger mb-0 mt-2">Este informe ya movió equipos. La corrección se aplicará al validar, pero no deshace esos movimientos.</p>
+        {% endif %}
+      </form>
+    </details>
+    {% endif %}
+  </div>
+</details>
+{% endif %}

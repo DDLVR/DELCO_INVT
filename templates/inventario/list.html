@@ -38,6 +38,13 @@
                 {% else %}
                 <p class="text-muted small mb-0">Consulta stock, estados y ubicación de equipos en bodega o en terreno.</p>
                 {% endif %}
+                {% if total_por_verificar or por_verificar %}
+                <a href="?tipo={{ tipo }}{% if not por_verificar %}&por_verificar=1{% endif %}&per_page={{ per_page }}"
+                   class="btn btn-sm {% if por_verificar %}btn-warning{% else %}btn-outline-warning{% endif %} mt-2"
+                   title="Equipos importados con datos que un administrativo debe revisar y aprobar">
+                    <i class="bi bi-exclamation-circle me-1"></i>Por verificar: {{ total_por_verificar }}
+                </a>
+                {% endif %}
             </div>
             <div class="delco-action-bar delco-inv-actions" role="group" aria-label="Acciones de inventario">
                 {% if user.rol == 'ADMIN' or user.rol == 'ADMINISTRATIVO' %}
@@ -103,14 +110,6 @@
         <div class="col-12">
             <div class="card bg-body-secondary border-0">
                 <div class="card-body">
-                    <div class="d-flex justify-content-end align-items-center gap-2 mb-2">
-                      <label class="small mb-0">Carga por página</label>
-                      <select class="form-select form-select-sm" style="width:auto" data-orden-lista="no" onchange="var p=new URLSearchParams(location.search); p.set('per_page', this.value); p.delete('page'); location.search=p.toString();">
-                        {% for opt in per_page_options %}
-                        <option value="{{ opt }}" {% if per_page == opt %}selected{% endif %}>{{ opt }}</option>
-                        {% endfor %}
-                      </select>
-                    </div>
                     <div class="delco-filtro-builder" data-filtro-auto data-navegacion="pagina">
                       <div class="row g-2 align-items-end">
                         <div class="col-12 col-md-4">
@@ -126,6 +125,7 @@
                               <option value="all">Todos los campos</option>
                               {% if tipo == 'medidor' %}
                               <option value="serie">Serie</option>
+                              <option value="sku">SKU</option>
                               <option value="marca">Marca</option>
                               <option value="caja">Caja</option>
                               <option value="modulo">Módulo</option>
@@ -140,6 +140,7 @@
                               <option value="abonado">Abonado</option>
                               <option value="direccion_ip">Dirección IP</option>
                               <option value="apn">APN</option>
+                              <option value="marca">Marca</option>
                               <option value="entregado_a">Entregado a</option>
                               <option value="proyecto">Proyecto</option>
                               <option value="estado">Estado</option>
@@ -185,10 +186,11 @@
                         {% if busqueda %}{% filtro_chip "Buscar" "q,campo" %}{{ busqueda }}{% endfiltro_chip %}{% endif %}
                         {% if proyecto_seleccionado %}{% filtro_chip "Proyecto" "proyecto" %}{{ proyecto_seleccionado }}{% endfiltro_chip %}{% endif %}
                         {% if tipo_medidor_seleccionado %}{% filtro_chip "Tipo medidor" "tipo_medidor" %}{{ tipo_medidor_seleccionado }}{% endfiltro_chip %}{% endif %}
+                        {% if por_verificar %}{% filtro_chip "Importación" "por_verificar" %}Por verificar{% endfiltro_chip %}{% endif %}
                         {% if caja_seleccionada %}{% filtro_chip "Caja" "caja" %}{{ caja_seleccionada }}{% endfiltro_chip %}{% endif %}
                         {% if fecha_recepcion_desde or fecha_recepcion_hasta %}{% filtro_chip "Fecha recepción" "fecha_recepcion_desde,fecha_recepcion_hasta" %}{{ fecha_recepcion_desde|default:"…" }} → {{ fecha_recepcion_hasta|default:"…" }}{% endfiltro_chip %}{% endif %}
                         {% if fecha_entrega_desde or fecha_entrega_hasta %}{% filtro_chip "Fecha entrega" "fecha_entrega_desde,fecha_entrega_hasta" %}{{ fecha_entrega_desde|default:"…" }} → {{ fecha_entrega_hasta|default:"…" }}{% endfiltro_chip %}{% endif %}
-                        {% if estado_seleccionado or busqueda or proyecto_seleccionado or tipo_medidor_seleccionado or caja_seleccionada or fecha_recepcion_desde or fecha_recepcion_hasta or fecha_entrega_desde or fecha_entrega_hasta %}
+                        {% if estado_seleccionado or busqueda or proyecto_seleccionado or tipo_medidor_seleccionado or por_verificar or caja_seleccionada or fecha_recepcion_desde or fecha_recepcion_hasta or fecha_entrega_desde or fecha_entrega_hasta %}
                         <a class="delco-filtro-limpiar" id="btnLimpiarFiltroTabla" href="{% url 'inventario_list' %}?tipo={{ tipo }}&per_page={{ per_page }}">Quitar filtros</a>
                         {% endif %}
                       </div>
@@ -203,29 +205,30 @@
         <div class="col-12">
             <div class="card">
                 <div class="card-header bg-body d-flex flex-wrap justify-content-between align-items-center gap-2 py-2">
-                    <span class="text-muted small mb-0">
+                    <div class="input-group input-group-sm delco-busqueda-rapida">
+                        <span class="input-group-text"><i class="bi bi-search" aria-hidden="true"></i></span>
+                        <input type="search" class="form-control" id="inventarioBuscarRapido" value="{{ busqueda_rapida }}"
+                               placeholder="{% if tipo == 'sim' %}Buscar IMEI, abonado, IP, cliente, técnico…{% elif tipo == 'modem' %}Buscar serie, IMEI, modelo, cliente, técnico…{% else %}Buscar serie, SKU, caja, cliente, técnico…{% endif %}"
+                               aria-label="Búsqueda rápida" autocomplete="off">
+                        <span class="input-group-text bg-body d-none" id="inventarioBuscandoRapido"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span></span>
+                    </div>
+                    <span class="text-muted small mb-0" id="inventarioResumen">
                         {% if total_filtrado %}
-                        Mostrando {{ page_obj.start_index }}–{{ page_obj.end_index }} de <strong>{{ total_filtrado }}</strong>
+                        Mostrando <span id="inventarioMostrando">{{ page_obj.end_index }}</span> de <strong id="inventarioTotal">{{ total_filtrado }}</strong>
                         {% else %}
                         Sin resultados
                         {% endif %}
                     </span>
-                    <div class="d-flex align-items-center gap-2 mb-0">
-                        <label class="small text-muted mb-0" for="perPageInventario">Por página</label>
-                        <select id="perPageInventario" class="form-select form-select-sm" style="width:auto" data-orden-lista="no" onchange="var p=new URLSearchParams(location.search); p.set('per_page', this.value); p.delete('page'); location.search=p.toString();">
-                            {% for opt in per_page_options %}
-                            <option value="{{ opt }}" {% if per_page == opt %}selected{% endif %}>{{ opt }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
+                    <span class="text-muted small mb-0 {% if not page_obj.has_next %}d-none{% endif %}" id="inventarioAyudaScroll">Baja en la lista para cargar más</span>
                 </div>
-                <div class="table-responsive">
+                <div class="table-responsive delco-inv-scroll" id="inventarioScroll">
                     <table id="tablaInventario" class="table table-hover mb-0">
                         <thead class="table-delco">
                             <tr>
                                 <th>#</th>
                                 {% if tipo == 'medidor' %}
                                 <th>Serie</th>
+                                <th>SKU</th>
                                 <th>Marca</th>
                                 <th>Caja</th>
                                 <th>Módulo</th>
@@ -236,6 +239,7 @@
                                 <th>Abonado</th>
                                 <th>Dirección IP</th>
                                 <th>APN</th>
+                                <th>Marca</th>
                                 {% elif tipo == 'modem' %}
                                 <th>Marca</th>
                                 <th>Modelo</th>
@@ -257,121 +261,14 @@
                                 <th>Acciones</th>
                             </tr>
                         </thead>
-                        <tbody>
-                            {% for equipo in equipos %}
-                            <tr>
-                                <td>{{ page_obj.start_index|add:forloop.counter0 }}</td>
-                                {% if tipo == 'medidor' %}
-                                <td>{{ equipo.serie }}</td>
-                                <td>{% if equipo.marca %}{{ equipo.marca }}{% else %}<span class="text-muted">No hay</span>{% endif %}</td>
-                                <td>{% if equipo.caja %}{{ equipo.caja }}{% else %}<span class="text-muted">No hay</span>{% endif %}</td>
-                                <td>
-                                    {% if equipo.modulo is True %}SI{% elif equipo.modulo is False %}NO{% else %}<span class="text-muted">No hay</span>{% endif %}
-                                </td>
-                                <td>
-                                    <span class="badge {% if equipo.tipo_medidor == 'INDIRECTO' %}bg-primary{% else %}bg-secondary{% endif %}">
-                                        {{ equipo.get_tipo_medidor_display|default:"No hay" }}
-                                    </span>
-                                </td>
-                                {% elif tipo == 'sim' %}
-                                <td><strong>{{ equipo.imei|default:"Sin IMEI" }}</strong></td>
-                                <td>{% if equipo.operador %}{{ equipo.operador }}{% else %}<span class="text-muted">Sin operador</span>{% endif %}</td>
-                                <td>{% if equipo.abonado %}{{ equipo.abonado }}{% else %}<span class="text-muted">Sin abonado</span>{% endif %}</td>
-                                <td>{% if equipo.direccion_ip %}{{ equipo.direccion_ip }}{% else %}<span class="text-muted">Sin IP asignada</span>{% endif %}</td>
-                                <td>{% if equipo.apn %}{{ equipo.apn }}{% else %}<span class="text-muted">Sin APN</span>{% endif %}</td>
-                                {% elif tipo == 'modem' %}
-                                <td>{% if equipo.marca %}{{ equipo.marca }}{% else %}<span class="text-muted">No hay</span>{% endif %}</td>
-                                <td>{% if equipo.modelo %}{{ equipo.modelo }}{% else %}<span class="text-muted">No hay</span>{% endif %}</td>
-                                <td><strong>{% if equipo.imei %}{{ equipo.imei }}{% else %}<span class="text-muted">No hay</span>{% endif %}</strong></td>
-                                <td>{{ equipo.serie }}</td>
-                                <td>{% if equipo.caja %}{{ equipo.caja }}{% else %}<span class="text-muted">No hay</span>{% endif %}</td>
-                                {% endif %}
-                                <td>{% if equipo.fecha_recepcion %}{{ equipo.fecha_recepcion|date:"d/m/Y" }}{% else %}<span class="text-muted">No hay</span>{% endif %}</td>
-                                <td>{% if equipo.fecha_entrega %}{{ equipo.fecha_entrega|date:"d/m/Y" }}{% else %}<span class="text-muted">No hay</span>{% endif %}</td>
-                                <td>{% if equipo.tecnico_display %}{{ equipo.tecnico_display }}{% else %}<span class="text-muted">No hay</span>{% endif %}</td>
-                                <td>{% if equipo.proyecto %}{{ equipo.proyecto }}{% else %}<span class="text-muted">No hay</span>{% endif %}</td>
-                                <td>
-                                    {% badge_inventario equipo.estado_inventario.nombre %}
-                                </td>
-                                <td>
-                                    {% if equipo.cliente_display %}{{ equipo.cliente_display }}{% else %}<span class="text-muted">No hay</span>{% endif %}
-                                </td>
-                                {% if user.rol == 'ADMIN' or user.rol == 'ADMINISTRATIVO' %}
-                                <td class="text-center">
-                                    <input type="checkbox" class="equipo-checkbox" value="{{ equipo.id }}" data-tipo="{{ tipo }}">
-                                </td>
-                                {% endif %}
-                                <td>
-                                    {% if user.rol == 'ADMIN' or user.rol == 'ADMINISTRATIVO' or user.rol == 'TECNICO' %}
-                                    <button class="btn btn-sm btn-primary" 
-                                            data-bs-toggle="modal" 
-                                            data-bs-target="#modalModificar"
-                                            data-equipo-id="{{ equipo.id }}"
-                                            data-equipo-tipo="{{ tipo }}">
-                                        <i class="bi bi-pencil-square"></i> Modificar
-                                    </button>
-                                    {% endif %}
-                                </td>
-                            </tr>
-                            {% empty %}
-                            <tr>
-                                <td colspan="{% if user.rol == 'ADMIN' or user.rol == 'ADMINISTRATIVO' %}14{% else %}13{% endif %}" class="text-center text-muted py-4">
-                                    No hay equipos registrados
-                                </td>
-                            </tr>
-                            {% endfor %}
+                        <tbody id="inventarioFilas">
+                            {% include "inventario/_filas_inventario.html" %}
                         </tbody>
                     </table>
+                    <div id="inventarioSentinela" class="text-center text-muted small py-3 {% if not page_obj.has_next %}d-none{% endif %}" data-siguiente="{% if page_obj.has_next %}{{ page_obj.next_page_number }}{% else %}0{% endif %}">
+                        <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Cargando más equipos…
+                    </div>
                 </div>
-                {% if page_obj.paginator.num_pages > 1 %}
-                <div class="card-footer bg-body">
-                    <nav aria-label="Paginación inventario">
-                        <ul class="pagination pagination-sm mb-0 justify-content-center">
-                            {% if page_obj.has_previous %}
-                            <li class="page-item">
-                                <a class="page-link" href="?{% if query_string %}{{ query_string }}&{% endif %}page={{ page_obj.previous_page_number }}">Anterior</a>
-                            </li>
-                            {% else %}
-                            <li class="page-item disabled"><span class="page-link">Anterior</span></li>
-                            {% endif %}
-
-                            {% if page_obj.number > 4 %}
-                            <li class="page-item">
-                                <a class="page-link" href="?{% if query_string %}{{ query_string }}&{% endif %}page=1">1</a>
-                            </li>
-                            <li class="page-item disabled"><span class="page-link">...</span></li>
-                            {% endif %}
-
-                            {% for num in page_obj.paginator.page_range %}
-                                {% if num >= page_obj.number|add:'-2' and num <= page_obj.number|add:'2' %}
-                                    {% if num == page_obj.number %}
-                                    <li class="page-item active"><span class="page-link">{{ num }}</span></li>
-                                    {% else %}
-                                    <li class="page-item">
-                                        <a class="page-link" href="?{% if query_string %}{{ query_string }}&{% endif %}page={{ num }}">{{ num }}</a>
-                                    </li>
-                                    {% endif %}
-                                {% endif %}
-                            {% endfor %}
-
-                            {% if page_obj.number|add:'3' < page_obj.paginator.num_pages %}
-                            <li class="page-item disabled"><span class="page-link">...</span></li>
-                            <li class="page-item">
-                                <a class="page-link" href="?{% if query_string %}{{ query_string }}&{% endif %}page={{ page_obj.paginator.num_pages }}">{{ page_obj.paginator.num_pages }}</a>
-                            </li>
-                            {% endif %}
-
-                            {% if page_obj.has_next %}
-                            <li class="page-item">
-                                <a class="page-link" href="?{% if query_string %}{{ query_string }}&{% endif %}page={{ page_obj.next_page_number }}">Siguiente</a>
-                            </li>
-                            {% else %}
-                            <li class="page-item disabled"><span class="page-link">Siguiente</span></li>
-                            {% endif %}
-                        </ul>
-                    </nav>
-                </div>
-                {% endif %}
             </div>
         </div>
     </div>
@@ -409,8 +306,8 @@
                     <li><span class="delco-formato-paso-num">3</span><span><strong>Sube</strong><small>el .xlsx con Importar Excel</small></span></li>
                 </ol>
                 <div class="delco-formato-leyenda">
-                    <span><i class="delco-formato-muestra is-req"></i> Naranja: hay que llenarla</span>
-                    <span><i class="delco-formato-muestra"></i> El resto puede ir vacío</span>
+                    <span><i class="delco-formato-muestra is-req"></i> Verde: obligatorio (si falta, el equipo queda por verificar; sin Serie/IMEI no se carga)</span>
+                    <span><i class="delco-formato-muestra is-comp"></i> Amarillo: complementario, puede ir vacío</span>
                     <span>No cambies los títulos de la primera fila.</span>
                 </div>
 
@@ -429,38 +326,38 @@
                 <div class="tab-content" id="ayudaTabContent">
                     <div class="tab-pane fade {% if tipo == 'medidor' %}show active{% endif %}" id="ayuda-medidores" role="tabpanel">
                         <div class="delco-formato-chips" aria-label="Columnas de medidores">
-                            <span class="delco-formato-chip"><b>1</b> #</span>
-                            <span class="delco-formato-chip is-req"><b>2</b> Fecha de recepción</span>
-                            <span class="delco-formato-chip"><b>3</b> Bodega</span>
-                            <span class="delco-formato-chip"><b>4</b> Marca</span>
-                            <span class="delco-formato-chip"><b>5</b> Caja</span>
-                            <span class="delco-formato-chip is-req"><b>6</b> Medidor</span>
-                            <span class="delco-formato-chip"><b>7</b> Módulo</span>
-                            <span class="delco-formato-chip"><b>8</b> Fecha de entrega</span>
-                            <span class="delco-formato-chip"><b>9</b> Entregado a</span>
-                            <span class="delco-formato-chip"><b>10</b> Estado</span>
-                            <span class="delco-formato-chip"><b>11</b> Cliente</span>
-                            <span class="delco-formato-chip is-req"><b>12</b> Tipo medidor</span>
+                            <span class="delco-formato-chip is-comp"><b>1</b> Fecha de recepción</span>
+                            <span class="delco-formato-chip is-req"><b>2</b> SKU</span>
+                            <span class="delco-formato-chip is-req"><b>3</b> Marca</span>
+                            <span class="delco-formato-chip is-req"><b>4</b> Serie</span>
+                            <span class="delco-formato-chip is-req"><b>5</b> Módulo</span>
+                            <span class="delco-formato-chip is-comp"><b>6</b> Fecha de entrega</span>
+                            <span class="delco-formato-chip is-comp"><b>7</b> Entregado a</span>
+                            <span class="delco-formato-chip is-comp"><b>8</b> Estado</span>
+                            <span class="delco-formato-chip is-comp"><b>9</b> Cliente</span>
+                            <span class="delco-formato-chip is-comp"><b>10</b> Proyecto</span>
+                            <span class="delco-formato-chip"><b>11</b> Tipo medidor</span>
+                            <span class="delco-formato-chip"><b>12</b> Caja</span>
                         </div>
                         <p class="small text-muted mb-1">Así se ve una fila. Los valores son un ejemplo.</p>
                         <div class="delco-formato-hoja">
                             <table class="delco-formato-tabla">
                                 <thead>
                                     <tr>
-                                        <th>#</th><th class="is-req">Fecha de recepción</th><th>Bodega</th><th>Marca</th><th>Caja</th><th class="is-req">Medidor</th><th>Módulo</th><th>Fecha de entrega</th><th>Entregado a</th><th>Estado</th><th>Cliente</th><th class="is-req">Tipo medidor</th>
+                                        <th class="is-comp">Fecha de recepción</th><th class="is-req">SKU</th><th class="is-req">Marca</th><th class="is-req">Serie</th><th class="is-req">Módulo</th><th class="is-comp">Fecha de entrega</th><th class="is-comp">Entregado a</th><th class="is-comp">Estado</th><th class="is-comp">Cliente</th><th class="is-comp">Proyecto</th><th>Tipo medidor</th><th>Caja</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     <tr>
-                                        <td>1</td><td class="is-lleno">25-11-2026</td><td></td><td class="is-lleno">Landis</td><td class="is-lleno">014</td><td class="is-lleno">12345678</td><td class="is-lleno">SI</td><td></td><td></td><td class="is-lleno">En bodega</td><td></td><td class="is-lleno">DIRECTO</td>
+                                        <td class="is-lleno">25-11-2026</td><td class="is-lleno">MED-E350</td><td class="is-lleno">Landis</td><td class="is-lleno">12345678</td><td class="is-lleno">SI</td><td></td><td></td><td class="is-lleno">En bodega</td><td></td><td></td><td></td><td></td>
                                     </tr>
                                 </tbody>
                             </table>
                         </div>
                         <div class="delco-formato-notas">
-                            <div class="delco-formato-nota"><strong>Tipo medidor</strong>DIRECTO o INDIRECTO.</div>
                             <div class="delco-formato-nota"><strong>Módulo</strong>SI o NO. Fechas: 25-11-2026, 25/11/2026 o 2026-11-25.</div>
-                            <div class="delco-formato-nota"><strong>Proyecto</strong>No va en esta planilla. Se completa en Modificar.</div>
+                            <div class="delco-formato-nota"><strong>Tipo medidor</strong>Opcional: DIRECTO o INDIRECTO. Si va vacío, los nuevos quedan DIRECTO.</div>
+                            <div class="delco-formato-nota"><strong>Cliente</strong>Es el número. Si no existe en Clientes se guarda como texto y queda por verificar.</div>
                         </div>
                         <a class="btn btn-success" href="{% url 'inventario_plantilla' %}?tipo=medidor">
                             <i class="bi bi-download"></i> Descargar planilla de medidores
@@ -471,35 +368,38 @@
                         <div class="delco-formato-chips" aria-label="Columnas de SIM">
                             <span class="delco-formato-chip is-req"><b>1</b> IMEI</span>
                             <span class="delco-formato-chip is-req"><b>2</b> Operador</span>
-                            <span class="delco-formato-chip"><b>3</b> Abonado</span>
-                            <span class="delco-formato-chip"><b>4</b> Dirección IP</span>
-                            <span class="delco-formato-chip"><b>5</b> APN</span>
-                            <span class="delco-formato-chip"><b>6</b> Fecha recepción</span>
-                            <span class="delco-formato-chip"><b>7</b> Entregado a</span>
-                            <span class="delco-formato-chip"><b>8</b> Fecha entrega</span>
-                            <span class="delco-formato-chip"><b>9</b> Estado</span>
-                            <span class="delco-formato-chip"><b>10</b> Cliente</span>
-                            <span class="delco-formato-chip"><b>11</b> Medidor</span>
+                            <span class="delco-formato-chip is-req"><b>3</b> Abonado</span>
+                            <span class="delco-formato-chip is-req"><b>4</b> Dirección IP</span>
+                            <span class="delco-formato-chip is-req"><b>5</b> APN</span>
+                            <span class="delco-formato-chip is-comp"><b>6</b> Fecha de recepción</span>
+                            <span class="delco-formato-chip is-comp"><b>7</b> Entregado a</span>
+                            <span class="delco-formato-chip is-comp"><b>8</b> Fecha entrega</span>
+                            <span class="delco-formato-chip is-comp"><b>9</b> Fecha instalación</span>
+                            <span class="delco-formato-chip is-comp"><b>10</b> Estado</span>
+                            <span class="delco-formato-chip is-comp"><b>11</b> Cliente</span>
+                            <span class="delco-formato-chip is-comp"><b>12</b> Medidor</span>
+                            <span class="delco-formato-chip is-comp"><b>13</b> Marca</span>
+                            <span class="delco-formato-chip"><b>14</b> Proyecto</span>
                         </div>
                         <p class="small text-muted mb-1">Así se ve una fila. Los valores son un ejemplo.</p>
                         <div class="delco-formato-hoja">
                             <table class="delco-formato-tabla">
                                 <thead>
                                     <tr>
-                                        <th class="is-req">IMEI</th><th class="is-req">Operador</th><th>Abonado</th><th>Dirección IP</th><th>APN</th><th>Fecha recepción</th><th>Entregado a</th><th>Fecha entrega</th><th>Estado</th><th>Cliente</th><th>Medidor</th>
+                                        <th class="is-req">IMEI</th><th class="is-req">Operador</th><th class="is-req">Abonado</th><th class="is-req">Dirección IP</th><th class="is-req">APN</th><th class="is-comp">Fecha de recepción</th><th class="is-comp">Entregado a</th><th class="is-comp">Fecha entrega</th><th class="is-comp">Fecha instalación</th><th class="is-comp">Estado</th><th class="is-comp">Cliente</th><th class="is-comp">Medidor</th><th class="is-comp">Marca</th><th>Proyecto</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     <tr>
-                                        <td class="is-lleno">895601000012345</td><td class="is-lleno">ENTEL</td><td></td><td></td><td></td><td class="is-lleno">25-11-2026</td><td></td><td></td><td></td><td class="is-lleno">100234</td><td></td>
+                                        <td class="is-lleno">895601000012345</td><td class="is-lleno">ENTEL</td><td class="is-lleno">56912345678</td><td class="is-lleno">10.118.170.179</td><td class="is-lleno">m2m.entel.cl</td><td class="is-lleno">25-11-2026</td><td></td><td></td><td></td><td></td><td class="is-lleno">100234</td><td></td><td></td><td></td>
                                     </tr>
                                 </tbody>
                             </table>
                         </div>
                         <div class="delco-formato-notas">
-                            <div class="delco-formato-nota"><strong>Cliente</strong>Es el número. Si no existe, se crea.</div>
+                            <div class="delco-formato-nota"><strong>Cliente</strong>Es el número. Si no existe en Clientes se guarda como texto y queda por verificar.</div>
                             <div class="delco-formato-nota"><strong>Medidor</strong>Serie del medidor asociado, si ya está cargado.</div>
-                            <div class="delco-formato-nota"><strong>Proyecto</strong>No va en esta planilla. Se completa en Modificar.</div>
+                            <div class="delco-formato-nota"><strong>Vacíos</strong>Un dato amarillo vacío no borra lo que ya estaba guardado.</div>
                         </div>
                         <a class="btn btn-success" href="{% url 'inventario_plantilla' %}?tipo=sim">
                             <i class="bi bi-download"></i> Descargar planilla de SIM
@@ -508,43 +408,44 @@
 
                     <div class="tab-pane fade {% if tipo == 'modem' %}show active{% endif %}" id="ayuda-modems" role="tabpanel">
                         <div class="delco-formato-chips" aria-label="Columnas de módems">
-                            <span class="delco-formato-chip"><b>1</b> Marca</span>
-                            <span class="delco-formato-chip"><b>2</b> Modelo</span>
-                            <span class="delco-formato-chip"><b>3</b> IMEI</span>
+                            <span class="delco-formato-chip is-req"><b>1</b> Marca</span>
+                            <span class="delco-formato-chip is-req"><b>2</b> Modelo</span>
+                            <span class="delco-formato-chip is-req"><b>3</b> IMEI</span>
                             <span class="delco-formato-chip is-req"><b>4</b> Serie</span>
-                            <span class="delco-formato-chip"><b>5</b> Fecha recepción</span>
-                            <span class="delco-formato-chip"><b>6</b> Fecha entrega</span>
-                            <span class="delco-formato-chip"><b>7</b> Caja</span>
-                            <span class="delco-formato-chip"><b>8</b> Técnico responsable</span>
-                            <span class="delco-formato-chip"><b>9</b> Cliente</span>
-                            <span class="delco-formato-chip"><b>10</b> Medidor</span>
-                            <span class="delco-formato-chip"><b>11</b> IP</span>
-                            <span class="delco-formato-chip"><b>12</b> Puerto</span>
-                            <span class="delco-formato-chip"><b>13</b> Marca secundaria</span>
-                            <span class="delco-formato-chip"><b>14</b> Observaciones</span>
-                            <span class="delco-formato-chip"><b>15</b> Retirado</span>
-                            <span class="delco-formato-chip"><b>16</b> Serie secundaria</span>
-                            <span class="delco-formato-chip"><b>17</b> Irregularidad</span>
-                            <span class="delco-formato-chip"><b>18</b> Proyecto</span>
+                            <span class="delco-formato-chip is-comp"><b>5</b> Fecha de recepción</span>
+                            <span class="delco-formato-chip is-comp"><b>6</b> Fecha entrega</span>
+                            <span class="delco-formato-chip is-comp"><b>7</b> Caja</span>
+                            <span class="delco-formato-chip is-comp"><b>8</b> Técnico responsable</span>
+                            <span class="delco-formato-chip is-comp"><b>9</b> Cliente</span>
+                            <span class="delco-formato-chip is-comp"><b>10</b> Medidor</span>
+                            <span class="delco-formato-chip is-comp"><b>11</b> Marca (secundaria)</span>
+                            <span class="delco-formato-chip is-comp"><b>12</b> IP</span>
+                            <span class="delco-formato-chip is-comp"><b>13</b> Puerto</span>
+                            <span class="delco-formato-chip is-comp"><b>14</b> Proyecto</span>
+                            <span class="delco-formato-chip is-comp"><b>15</b> Status</span>
+                            <span class="delco-formato-chip"><b>16</b> Observaciones</span>
+                            <span class="delco-formato-chip"><b>17</b> Retirado</span>
+                            <span class="delco-formato-chip"><b>18</b> Serie secundaria</span>
+                            <span class="delco-formato-chip"><b>19</b> Irregularidad</span>
                         </div>
                         <p class="small text-muted mb-1">Así se ve una fila. Los valores son un ejemplo.</p>
                         <div class="delco-formato-hoja">
                             <table class="delco-formato-tabla">
                                 <thead>
                                     <tr>
-                                        <th>Marca</th><th>Modelo</th><th>IMEI</th><th class="is-req">Serie</th><th>Fecha recepción</th><th>Fecha entrega</th><th>Caja</th><th>Técnico responsable</th><th>Cliente</th><th>Medidor</th><th>IP</th><th>Puerto</th><th>Marca secundaria</th><th>Observaciones</th><th>Retirado</th><th>Serie secundaria</th><th>Irregularidad</th><th>Proyecto</th>
+                                        <th class="is-req">Marca</th><th class="is-req">Modelo</th><th class="is-req">IMEI</th><th class="is-req">Serie</th><th class="is-comp">Fecha de recepción</th><th class="is-comp">Fecha entrega</th><th class="is-comp">Caja</th><th class="is-comp">Técnico responsable</th><th class="is-comp">Cliente</th><th class="is-comp">Medidor</th><th class="is-comp">Marca</th><th class="is-comp">IP</th><th class="is-comp">Puerto</th><th class="is-comp">Proyecto</th><th class="is-comp">Status</th><th>Observaciones</th><th>Retirado</th><th>Serie secundaria</th><th>Irregularidad</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     <tr>
-                                        <td></td><td></td><td></td><td class="is-lleno">SN-1001</td><td class="is-lleno">25-11-2026</td><td></td><td class="is-lleno">Caja 014</td><td class="is-lleno">Juan Pérez</td><td></td><td></td><td></td><td></td><td></td><td class="is-lleno">En bodega</td><td></td><td></td><td></td><td></td>
+                                        <td class="is-lleno">Teltonika</td><td class="is-lleno">RUT241</td><td class="is-lleno">861234567890123</td><td class="is-lleno">SN-1001</td><td class="is-lleno">25-11-2026</td><td></td><td class="is-lleno">Caja 014</td><td class="is-lleno">Juan Pérez</td><td></td><td></td><td></td><td></td><td></td><td></td><td class="is-lleno">En bodega</td><td></td><td></td><td></td><td></td>
                                     </tr>
                                 </tbody>
                             </table>
                         </div>
                         <div class="delco-formato-notas">
-                            <div class="delco-formato-nota"><strong>Marca vacía</strong>Queda como SIN MARCA.</div>
-                            <div class="delco-formato-nota"><strong>Estado</strong>Escríbelo en Observaciones, por ejemplo En bodega.</div>
+                            <div class="delco-formato-nota"><strong>Marca</strong>La segunda columna "Marca" es la marca secundaria.</div>
+                            <div class="delco-formato-nota"><strong>Status</strong>Estado del equipo, por ejemplo En bodega o Instalado.</div>
                             <div class="delco-formato-nota"><strong>Caja</strong>Si solo va en la primera fila del grupo, las siguientes usan esa misma. El técnico se ve como Entregado a.</div>
                         </div>
                         <a class="btn btn-success" href="{% url 'inventario_plantilla' %}?tipo=modem">
@@ -571,25 +472,29 @@
                     </h5>
                     <p class="delco-import-clientes-subtitle mb-0">
                         {% if tipo == 'medidor' %}Medidores{% elif tipo == 'sim' %}SIM Cards{% elif tipo == 'modem' %}Módems{% else %}Equipos{% endif %}
-                        · Excel (.xlsx / .xls)
+                        · Excel (.xlsx) o CSV
                     </p>
                 </div>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button>
             </div>
-            <form id="formImportar" enctype="multipart/form-data">
+            <form id="formImportar" enctype="multipart/form-data" class="d-flex flex-column overflow-hidden" style="min-height:0;">
                 {% csrf_token %}
                 <input type="hidden" name="tipo" value="{{ tipo }}">
+                <input type="hidden" name="modo" id="importModo" value="previsualizar">
+                <input type="hidden" name="firma" id="importFirma" value="">
+                <input type="hidden" name="correcciones" id="importCorrecciones" value="{}">
                 <div class="modal-body">
+                    {% include "inventario/_tutorial_importacion.html" %}
                     <section class="delco-import-section">
                         <div class="delco-import-section-label">1. Archivo</div>
                         <label for="archivoImportar" class="delco-import-file-zone">
                             <span class="delco-import-file-icon" aria-hidden="true"><i class="bi bi-cloud-upload"></i></span>
                             <span class="delco-import-file-copy">
                                 <span class="delco-import-file-title">Seleccionar archivo Excel</span>
-                                <span class="delco-import-file-hint" id="archivoImportarNombre">.xlsx o .xls · una fila por equipo</span>
+                                <span class="delco-import-file-hint" id="archivoImportarNombre">.xlsx o .csv · una fila por equipo</span>
                             </span>
                             <input type="file" class="form-control" id="archivoImportar" name="archivo"
-                                   accept=".xlsx,.xls" required>
+                                   accept=".xlsx,.csv" required>
                         </label>
                     </section>
 
@@ -614,20 +519,24 @@
                                         <div class="accordion-body">
                                             {% if tipo == 'medidor' %}
                                             <ul class="delco-import-cols mb-2">
-                                                <li><strong>Hay que llenar:</strong> Fecha de recepción, Medidor (serie) y Tipo medidor (DIRECTO o INDIRECTO)</li>
-                                                <li>El resto de columnas puede ir vacío. El proyecto se completa en Modificar.</li>
+                                                <li><strong>Obligatorio (verde):</strong> SKU, Marca, Serie y Módulo (SI o NO)</li>
+                                                <li><strong>Complementario (amarillo):</strong> Fecha de recepción, Fecha de entrega, Entregado a, Estado, Cliente y Proyecto</li>
+                                                <li>Tipo medidor es opcional (DIRECTO o INDIRECTO); si va vacío, los nuevos quedan DIRECTO.</li>
                                             </ul>
                                             {% elif tipo == 'sim' %}
                                             <ul class="delco-import-cols mb-2">
-                                                <li><strong>Hay que llenar:</strong> IMEI y Operador</li>
-                                                <li>Cliente es el número. El proyecto se completa en Modificar.</li>
+                                                <li><strong>Obligatorio (verde):</strong> IMEI, Operador, Abonado, Dirección IP y APN</li>
+                                                <li><strong>Complementario (amarillo):</strong> Fecha de recepción, Entregado a, Fecha entrega, Fecha instalación, Estado, Cliente, Medidor y Marca</li>
                                             </ul>
                                             {% elif tipo == 'modem' %}
                                             <ul class="delco-import-cols mb-2">
-                                                <li><strong>Hay que llenar:</strong> Serie. Marca vacía queda como SIN MARCA</li>
-                                                <li>El estado va en Observaciones. El técnico responsable se ve como Entregado a.</li>
+                                                <li><strong>Obligatorio (verde):</strong> Marca, Modelo, IMEI y Serie</li>
+                                                <li><strong>Complementario (amarillo):</strong> Fecha de recepción, Fecha entrega, Caja, Técnico responsable, Cliente, Medidor, Marca (secundaria), IP, Puerto, Proyecto y Status</li>
                                             </ul>
                                             {% endif %}
+                                            <p class="small text-muted mb-2">
+                                                Si falta un dato verde, el equipo se carga igual y queda <strong>por verificar</strong> (solo sin {% if tipo == 'sim' %}IMEI{% else %}Serie{% endif %} no se carga). En la vista previa puedes corregir esos datos. Un dato amarillo vacío no borra lo que ya estaba guardado.
+                                            </p>
                                             <p class="small text-muted mb-0">
                                                 <a href="{% url 'inventario_plantilla' %}?tipo={{ tipo }}">Descarga la planilla vacía</a>
                                                 y no cambies los títulos. La guía completa está en <strong>Formato</strong>.
@@ -646,7 +555,10 @@
                                             <ul class="delco-import-rules mb-0">
                                                 <li>Una fila por equipo. No repitas la serie ni el IMEI.</li>
                                                 <li>Fechas: <code>25-11-2026</code>, <code>25/11/2026</code> o <code>2026-11-25</code>.</li>
-                                                <li>Sin fórmulas ni celdas combinadas. Si el equipo ya existe, se actualiza.</li>
+                                                <li>Sin fórmulas ni celdas combinadas.</li>
+                                                <li>Puedes volver a subir el mismo archivo con más filas: solo se agregan los equipos nuevos y se actualiza lo que cambió. Lo que quedó igual no se toca.</li>
+                                                <li>Si el cliente no existe en <strong>Clientes</strong>, se guarda como texto y el equipo queda <strong>por verificar</strong> hasta que un administrativo lo apruebe.</li>
+                                                <li>Antes de guardar verás una vista previa para confirmar.</li>
                                             </ul>
                                         </div>
                                     </div>
@@ -670,15 +582,17 @@
                 </div>
                 <div class="modal-footer delco-import-clientes-footer">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
-                    <button type="button" class="btn btn-success" id="btnImportarSubmit">
-                        <i class="bi bi-upload me-1" aria-hidden="true"></i>Importar
+                    <button type="button" class="btn btn-primary" id="btnImportarSubmit">
+                        <i class="bi bi-search me-1" aria-hidden="true"></i>Revisar archivo
+                    </button>
+                    <button type="button" class="btn btn-success d-none" id="btnImportarConfirmar">
+                        <i class="bi bi-check2-circle me-1" aria-hidden="true"></i>Confirmar importación
                     </button>
                 </div>
             </form>
         </div>
     </div>
 </div>
-
 {% if user.rol == 'ADMIN' or user.rol == 'ADMINISTRATIVO' %}
 <!-- Modal para agregar equipo individual -->
 <div class="modal fade" id="modalAgregarEquipo" tabindex="-1">
@@ -977,6 +891,15 @@
                 <div class="modal-body" style="max-height: 70vh; overflow-y: auto;">
                     <input type="hidden" id="equipoId" name="equipo_id">
                     <input type="hidden" id="equipoTipo" name="tipo">
+
+                    <div id="alertaAdvertenciaImportacion" class="alert alert-warning d-none" role="alert">
+                        <i class="bi bi-exclamation-circle-fill me-1"></i>
+                        <strong>Por verificar (importación) — qué corregir:</strong>
+                        <ul class="mb-1 mt-1 ps-3" id="textoAdvertenciaImportacion"></ul>
+                        {% if user.rol == 'ADMIN' or user.rol == 'ADMINISTRATIVO' %}
+                        <div class="small">Los campos con problema quedan marcados en rojo. Corrígelos y pulsa <strong>Guardar y aprobar</strong> para quitar la advertencia.</div>
+                        {% endif %}
+                    </div>
                     
                     <!-- Campos para Medidor y Módems -->
                     <div id="camposMedidorModem" class="campos-tipo">
@@ -995,7 +918,7 @@
                                     <div class="row">
                                         <div class="col-md-4 mb-2">
                                             <label class="form-label"><strong>FECHA RECEPCIÓN:</strong></label>
-                                            <input type="text" class="form-control-plaintext" id="medidorFechaRecepcion" readonly>
+                                            <input type="text" class="form-control-plaintext" id="medidorFechaRecepcion" data-planilla="fecha_recepcion" readonly>
                                         </div>
                                         <div class="col-md-4 mb-2">
                                             <label class="form-label"><strong>BODEGA:</strong></label>
@@ -1003,7 +926,7 @@
                                         </div>
                                         <div class="col-md-4 mb-2">
                                             <label class="form-label"><strong>MARCA:</strong></label>
-                                            <input type="text" class="form-control-plaintext" id="medidorMarca" readonly>
+                                            <input type="text" class="form-control-plaintext" id="medidorMarca" data-planilla="marca" readonly>
                                         </div>
                                     </div>
                                     <div class="row">
@@ -1017,7 +940,13 @@
                                         </div>
                                         <div class="col-md-4 mb-2">
                                             <label class="form-label"><strong>MÓDULO:</strong></label>
-                                            <input type="text" class="form-control-plaintext" id="medidorModulo" readonly>
+                                            <input type="text" class="form-control-plaintext" id="medidorModulo" data-planilla="modulo" readonly>
+                                        </div>
+                                    </div>
+                                    <div class="row">
+                                        <div class="col-md-4 mb-2">
+                                            <label class="form-label"><strong>SKU:</strong></label>
+                                            <input type="text" class="form-control-plaintext" id="medidorSku" data-planilla="sku" readonly>
                                         </div>
                                     </div>
                                     <div class="row">
@@ -1122,33 +1051,43 @@
                                     </div>
                                     <div class="col-md-6 mb-2">
                                         <label class="form-label"><strong>OPERADOR:</strong></label>
-                                        <input type="text" class="form-control-plaintext text-muted" id="simOperador" readonly placeholder="Sin operador">
+                                        <input type="text" class="form-control-plaintext text-muted" id="simOperador" data-planilla="operador" readonly placeholder="Sin operador">
                                     </div>
                                 </div>
                                 <div class="row">
                                     <div class="col-md-6 mb-2">
                                         <label class="form-label"><strong>ABONADO:</strong></label>
-                                        <input type="text" class="form-control-plaintext text-muted" id="simAbonado" readonly placeholder="Sin abonado">
+                                        <input type="text" class="form-control-plaintext text-muted" id="simAbonado" data-planilla="abonado" readonly placeholder="Sin abonado">
                                     </div>
                                     <div class="col-md-6 mb-2">
                                         <label class="form-label"><strong>DIRECCIÓN IP:</strong></label>
-                                        <input type="text" class="form-control-plaintext text-muted" id="simDireccionIp" readonly placeholder="Sin IP asignada">
+                                        <input type="text" class="form-control-plaintext text-muted" id="simDireccionIp" data-planilla="direccion_ip" readonly placeholder="Sin IP asignada">
                                     </div>
                                 </div>
                                 <div class="row">
                                     <div class="col-md-6 mb-2">
                                         <label class="form-label"><strong>APN:</strong></label>
-                                        <input type="text" class="form-control-plaintext text-muted" id="simApn" readonly placeholder="Sin APN">
+                                        <input type="text" class="form-control-plaintext text-muted" id="simApn" data-planilla="apn" readonly placeholder="Sin APN">
                                     </div>
                                     <div class="col-md-6 mb-2">
                                         <label class="form-label"><strong>FECHA RECEPCIÓN:</strong></label>
-                                        <input type="text" class="form-control-plaintext text-muted" id="simFechaRecepcion" readonly placeholder="Sin fecha recepción">
+                                        <input type="text" class="form-control-plaintext text-muted" id="simFechaRecepcion" data-planilla="fecha_recepcion" readonly placeholder="Sin fecha recepción">
                                     </div>
                                 </div>
                                 <div class="row">
                                     <div class="col-md-6 mb-2">
                                         <label class="form-label"><strong>ENTREGADO A:</strong></label>
                                         <input type="text" class="form-control-plaintext text-muted" id="simEntregadoANombre" readonly placeholder="Sin entrega">
+                                    </div>
+                                    <div class="col-md-6 mb-2">
+                                        <label class="form-label"><strong>MARCA:</strong></label>
+                                        <input type="text" class="form-control-plaintext text-muted" id="simMarca" data-planilla="marca" readonly placeholder="Sin marca">
+                                    </div>
+                                </div>
+                                <div class="row">
+                                    <div class="col-md-6 mb-2">
+                                        <label class="form-label"><strong>FECHA INSTALACIÓN:</strong></label>
+                                        <input type="text" class="form-control-plaintext text-muted" id="simFechaInstalacion" data-planilla="fecha_instalacion" readonly placeholder="Sin fecha instalación">
                                     </div>
                                 </div>
                             </div>
@@ -1269,15 +1208,15 @@
                                 <div class="row g-2">
                                     <div class="col-md-3">
                                         <label class="form-label mb-0"><strong>Marca</strong></label>
-                                        <input type="text" class="form-control-plaintext py-1" id="modemMarca" readonly>
+                                        <input type="text" class="form-control-plaintext py-1" id="modemMarca" data-planilla="marca" readonly>
                                     </div>
                                     <div class="col-md-3">
                                         <label class="form-label mb-0"><strong>Modelo</strong></label>
-                                        <input type="text" class="form-control-plaintext py-1" id="modemModelo" readonly>
+                                        <input type="text" class="form-control-plaintext py-1" id="modemModelo" data-planilla="modelo" readonly>
                                     </div>
                                     <div class="col-md-3">
                                         <label class="form-label mb-0"><strong>IMEI</strong></label>
-                                        <input type="text" class="form-control-plaintext py-1" id="modemImei" readonly>
+                                        <input type="text" class="form-control-plaintext py-1" id="modemImei" data-planilla="imei" readonly>
                                     </div>
                                     <div class="col-md-3">
                                         <label class="form-label mb-0"><strong>Serie</strong></label>
@@ -1285,7 +1224,7 @@
                                     </div>
                                     <div class="col-md-4">
                                         <label class="form-label mb-0"><strong>Fecha recepción</strong></label>
-                                        <input type="text" class="form-control-plaintext py-1" id="modemFechaRecepcion" readonly>
+                                        <input type="text" class="form-control-plaintext py-1" id="modemFechaRecepcion" data-planilla="fecha_recepcion" readonly>
                                     </div>
                                     <div class="col-md-4">
                                         <label class="form-label mb-0"><strong>Caja</strong></label>
@@ -1449,6 +1388,11 @@
                         <button type="button" class="btn btn-success" id="btnGuardarModificacion">
                             <i class="bi bi-check-circle"></i> Guardar Cambios
                         </button>
+                        {% if user.rol == 'ADMIN' or user.rol == 'ADMINISTRATIVO' %}
+                        <button type="button" class="btn btn-warning d-none" id="btnGuardarAprobar">
+                            <i class="bi bi-patch-check"></i> Guardar y aprobar
+                        </button>
+                        {% endif %}
                     </div>
                 </div>
             </form>
@@ -1710,6 +1654,79 @@ function mostrarCamposPorTipo(tipo) {
 
 // Modal Modificar
 const modalModificar = new bootstrap.Modal(document.getElementById('modalModificar'));
+const SECCION_PLANILLA = {medidor: 'camposMedidorSoloEntrega', sim: 'camposSIM', modem: 'camposModem'};
+// Columna de la advertencia (normalizada) -> campo del modal donde se corrige.
+const CAMPO_AVISO = {
+    medidor: {
+        sku: 'medidorSku', marca: 'medidorMarca', modulo: 'medidorModulo', fechaderecepcion: 'medidorFechaRecepcion',
+        fechadeentrega: 'fechaEntrega', cliente: 'clienteMedidor', tipodemedidor: 'medidorTipoMedidor',
+    },
+    sim: {
+        operador: 'simOperador', abonado: 'simAbonado', direccionip: 'simDireccionIp', apn: 'simApn',
+        fechaderecepcion: 'simFechaRecepcion', fechadeentrega: 'simFechaEntrega',
+        fechadeinstalacion: 'simFechaInstalacion', marca: 'simMarca', cliente: 'simCliente',
+    },
+    modem: {
+        marca: 'modemMarca', modelo: 'modemModelo', imei: 'modemImei', fechaderecepcion: 'modemFechaRecepcion',
+        fechadeentrega: 'modemFechaEntrega', cliente: 'modemCliente',
+    },
+};
+
+function problemasAdvertencia(advertencia) {
+    return advertencia.split(/\n|;\s+(?=[^;:]+:)/).map(function(linea) { return linea.trim(); }).filter(Boolean).map(function(linea) {
+        const i = linea.indexOf(':');
+        return i > 0 ? {columna: linea.slice(0, i).trim(), mensaje: linea.slice(i + 1).trim()} : {columna: '', mensaje: linea};
+    });
+}
+
+function marcarCamposConProblema(tipo, problemas) {
+    const form = document.getElementById('formModificar');
+    form.querySelectorAll('.delco-aviso-campo').forEach(function(el) { el.remove(); });
+    form.querySelectorAll('.is-invalid').forEach(function(el) { el.classList.remove('is-invalid'); });
+    problemas.forEach(function(p) {
+        const clave = p.columna.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, '');
+        const el = document.getElementById((CAMPO_AVISO[tipo] || {})[clave] || '');
+        if (!el) return;
+        el.classList.add('is-invalid');
+        const nota = document.createElement('div');
+        nota.className = 'delco-aviso-campo';
+        nota.textContent = p.mensaje;
+        (el.closest('[class*="col-"]') || el.parentElement).appendChild(nota);
+    });
+}
+
+// Con advertencia de importación, ADMIN/ADMINISTRATIVO pueden corregir los datos de planilla y aprobar.
+function aplicarAdvertenciaImportacion(tipo, equipoData) {
+    const advertencia = (equipoData && equipoData.advertencia_importacion) || '';
+    const btnAprobar = document.getElementById('btnGuardarAprobar');
+    const editable = !!(advertencia && btnAprobar);
+    const problemas = problemasAdvertencia(advertencia);
+    const lista = document.getElementById('textoAdvertenciaImportacion');
+    lista.innerHTML = '';
+    problemas.forEach(function(p) {
+        const li = document.createElement('li');
+        if (p.columna) {
+            const b = document.createElement('strong');
+            b.textContent = p.columna + ': ';
+            li.appendChild(b);
+        }
+        li.appendChild(document.createTextNode(p.mensaje));
+        lista.appendChild(li);
+    });
+    document.getElementById('alertaAdvertenciaImportacion').classList.toggle('d-none', !advertencia);
+    if (btnAprobar) btnAprobar.classList.toggle('d-none', !editable);
+    document.querySelectorAll('#formModificar [data-planilla]').forEach(function(input) {
+        if (!input.dataset.claseLectura) input.dataset.claseLectura = input.className;
+        const enSeccion = !!input.closest('#' + SECCION_PLANILLA[tipo]);
+        const activar = editable && enSeccion;
+        input.readOnly = !activar;
+        input.className = activar ? 'form-control form-control-sm' : input.dataset.claseLectura;
+        input.type = activar && input.dataset.planilla.startsWith('fecha_') ? 'date' : 'text';
+        if (activar) input.value = equipoData[input.dataset.planilla] || '';
+        if (activar && input.dataset.planilla === 'modulo') input.placeholder = 'SI o NO';
+    });
+    marcarCamposConProblema(tipo, problemas);
+}
 
 document.getElementById('modalModificar').addEventListener('show.bs.modal', function(e) {
     const button = e.relatedTarget;
@@ -1729,6 +1746,7 @@ document.getElementById('modalModificar').addEventListener('show.bs.modal', func
     
     // Mostrar campos según tipo
     mostrarCamposPorTipo(equipoTipo);
+    aplicarAdvertenciaImportacion(equipoTipo, null);
     
     // Cargar datos del equipo
     const urlObtener = `/inventario/${equipoId}/obtener-datos/?tipo=${equipoTipo}`;
@@ -1753,6 +1771,8 @@ document.getElementById('modalModificar').addEventListener('show.bs.modal', func
                 document.getElementById('simApn').value = vacio(equipoData.apn, 'Sin APN');
                 document.getElementById('simFechaRecepcion').value = vacio(equipoData.fecha_recepcion, 'Sin fecha recepción');
                 document.getElementById('simEntregadoANombre').value = vacio(equipoData.entregado_a_nombre, 'Sin entrega');
+                document.getElementById('simMarca').value = vacio(equipoData.marca, 'Sin marca');
+                document.getElementById('simFechaInstalacion').value = vacio(equipoData.fecha_instalacion, 'Sin fecha instalación');
                 
                 // Cargar campos verdes (modificables)
                 const fechaEntregaSim = document.getElementById('simFechaEntrega');
@@ -1926,6 +1946,8 @@ document.getElementById('modalModificar').addEventListener('show.bs.modal', func
                 if (medidorFechaRecepcion) medidorFechaRecepcion.value = equipoData.fecha_recepcion || 'No hay';
                 if (medidorBodega) medidorBodega.value = equipoData.bodega || 'No hay';
                 if (medidorMarca) medidorMarca.value = equipoData.marca || 'No hay';
+                const medidorSku = document.getElementById('medidorSku');
+                if (medidorSku) medidorSku.value = equipoData.sku || 'No hay';
                 if (medidorCaja) medidorCaja.value = equipoData.caja || 'No hay';
                 if (medidorSerie) medidorSerie.value = equipoData.serie || 'No hay';
                 if (medidorModulo) medidorModulo.value = (equipoData.modulo !== undefined && equipoData.modulo !== null && equipoData.modulo !== '') ? equipoData.modulo : 'No hay';
@@ -1971,6 +1993,7 @@ document.getElementById('modalModificar').addEventListener('show.bs.modal', func
                     medidorTipoMedidor.value = equipoData.tipo_medidor || '';
                 }
             }
+            aplicarAdvertenciaImportacion(equipoTipo, equipoData);
         }
     })
     .catch(error => console.error('Error al cargar datos:', error));
@@ -1981,8 +2004,10 @@ const btnGuardar = document.getElementById('btnGuardarModificacion');
 if (btnGuardar) {
     console.log('Botón de guardar encontrado, agregando event listener');
     
-    btnGuardar.addEventListener('click', function(e) {
+    const btnGuardarAprobar = document.getElementById('btnGuardarAprobar');
+    const guardarModificacion = function(e) {
         e.preventDefault();
+        const aprobar = e.currentTarget === btnGuardarAprobar;
         
         const equipoId = document.getElementById('equipoId').value;
         const tipo = document.getElementById('equipoTipo').value;
@@ -2070,9 +2095,14 @@ if (btnGuardar) {
             formData.append('irregularidad', irregularidad);
             formData.append('proyecto', proyecto);
         }
+        document.querySelectorAll('#formModificar [data-planilla]:not([readonly])').forEach(function(input) {
+            formData.append('planilla_' + input.dataset.planilla, input.value);
+        });
+        if (aprobar) formData.append('aprobar_advertencia', '1');
         
         const url = `/inventario/${equipoId}/modificar/`;
         
+        if (btnGuardarAprobar) btnGuardarAprobar.disabled = true;
         btnGuardar.disabled = true;
         btnGuardar.innerHTML = '<i class="spinner-border spinner-border-sm me-2"></i>Guardando...';
         
@@ -2083,7 +2113,7 @@ if (btnGuardar) {
         .then(response => response.json())
         .then(data => {
             if (data.success) {
-                showToast('Cambios guardados exitosamente.', 'success');
+                showToast(aprobar ? 'Cambios guardados y advertencia aprobada.' : 'Cambios guardados exitosamente.', 'success');
 
                 const modalEl = document.getElementById('modalModificar');
                 const modalInstance = bootstrap.Modal.getInstance(modalEl);
@@ -2096,6 +2126,7 @@ if (btnGuardar) {
                 }, 2000);
             } else {
                 showToast('Error: ' + data.message, 'danger');
+                if (btnGuardarAprobar) btnGuardarAprobar.disabled = false;
                 btnGuardar.disabled = false;
                 btnGuardar.innerHTML = '<i class="bi bi-check-circle"></i> Guardar Cambios';
             }
@@ -2103,10 +2134,13 @@ if (btnGuardar) {
         .catch(error => {
             console.error('Error:', error);
             showToast('Error de conexión al guardar.', 'danger');
+            if (btnGuardarAprobar) btnGuardarAprobar.disabled = false;
             btnGuardar.disabled = false;
             btnGuardar.innerHTML = '<i class="bi bi-check-circle"></i> Guardar Cambios';
         });
-    });
+    };
+    btnGuardar.addEventListener('click', guardarModificacion);
+    if (btnGuardarAprobar) btnGuardarAprobar.addEventListener('click', guardarModificacion);
 } else {
     console.error('Botón btnGuardarModificacion no encontrado');
 }
@@ -2252,6 +2286,145 @@ document.addEventListener('change', function(ev) {
 
 restaurarChecksInventario();
 
+(function scrollInfinitoInventario() {
+    const caja = document.getElementById('inventarioScroll');
+    const filas = document.getElementById('inventarioFilas');
+    const sentinela = document.getElementById('inventarioSentinela');
+    if (!caja || !filas || !sentinela) return;
+    const ayuda = document.getElementById('inventarioAyudaScroll');
+    const resumen = document.getElementById('inventarioResumen');
+    const buscador = document.getElementById('inventarioBuscarRapido');
+    const indicadorBusqueda = document.getElementById('inventarioBuscandoRapido');
+    const textoCargando = sentinela.innerHTML;
+    let siguiente = parseInt(sentinela.dataset.siguiente, 10) || 0;
+    let cargando = false;
+    let busquedaEnCurso = null;
+    let esperaBusqueda = null;
+    let version = 0;
+
+    function sentinelaCerca() {
+        return sentinela.getBoundingClientRect().top < caja.getBoundingClientRect().bottom + 200;
+    }
+
+    function mostrarSentinela(hayMas) {
+        sentinela.classList.toggle('d-none', !hayMas);
+        if (ayuda) ayuda.classList.toggle('d-none', !hayMas);
+    }
+
+    function urlFilas(pagina) {
+        const params = new URLSearchParams(location.search);
+        params.set('page', String(pagina));
+        params.set('parcial', 'filas');
+        return location.pathname + '?' + params.toString();
+    }
+
+    function pedirFilas(pagina, signal) {
+        return fetch(urlFilas(pagina), {credentials: 'same-origin', signal: signal, headers: {'Accept': 'application/json'}})
+            .then(function(r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); });
+    }
+
+    function actualizarResumen(data) {
+        if (!resumen) return;
+        resumen.innerHTML = data.total
+            ? 'Mostrando <span id="inventarioMostrando"></span> de <strong id="inventarioTotal"></strong>'
+            : 'Sin resultados';
+        if (data.total) {
+            document.getElementById('inventarioMostrando').textContent = data.hasta;
+            document.getElementById('inventarioTotal').textContent = data.total;
+        }
+    }
+
+    function cargarMas() {
+        if (cargando || busquedaEnCurso || !siguiente) return;
+        cargando = true;
+        const versionPedida = version;
+        sentinela.innerHTML = textoCargando;
+        pedirFilas(siguiente)
+            .then(function(data) {
+                if (versionPedida !== version) return;
+                filas.insertAdjacentHTML('beforeend', data.html || '');
+                actualizarResumen(data);
+                restaurarChecksInventario();
+                siguiente = data.has_next ? siguiente + 1 : 0;
+                mostrarSentinela(!!siguiente);
+            })
+            .catch(function() {
+                if (versionPedida !== version) return;
+                sentinela.innerHTML = 'No se pudieron cargar más equipos. ' +
+                    '<button type="button" class="btn btn-link btn-sm p-0 align-baseline">Reintentar</button>';
+                sentinela.querySelector('button').addEventListener('click', cargarMas);
+            })
+            .finally(function() {
+                cargando = false;
+                // Si el bloque no alcanzó a llenar la caja, el sentinela sigue visible y no habrá nuevo aviso.
+                if (siguiente && !sentinela.querySelector('button') && sentinelaCerca()) cargarMas();
+            });
+    }
+
+    function buscarAhora() {
+        const texto = buscador.value.trim();
+        const params = new URLSearchParams(location.search);
+        if ((params.get('buscar') || '') === texto) return;
+        if (texto) params.set('buscar', texto); else params.delete('buscar');
+        params.delete('page');
+        const consulta = params.toString();
+        history.replaceState(history.state, '', location.pathname + (consulta ? '?' + consulta : ''));
+
+        version += 1;
+        if (busquedaEnCurso) busquedaEnCurso.abort();
+        const control = new AbortController();
+        busquedaEnCurso = control;
+        if (indicadorBusqueda) indicadorBusqueda.classList.remove('d-none');
+        pedirFilas(1, control.signal)
+            .then(function(data) {
+                if (busquedaEnCurso !== control) return;
+                filas.innerHTML = data.html || '';
+                caja.scrollTop = 0;
+                actualizarResumen(data);
+                restaurarChecksInventario();
+                sentinela.innerHTML = textoCargando;
+                siguiente = data.has_next ? 2 : 0;
+                mostrarSentinela(!!siguiente);
+            })
+            .catch(function(err) {
+                if (err && err.name === 'AbortError') return;
+                showToast('No se pudo buscar. Revisa tu conexión e intenta de nuevo.', 'danger');
+            })
+            .finally(function() {
+                if (busquedaEnCurso !== control) return;
+                busquedaEnCurso = null;
+                if (indicadorBusqueda) indicadorBusqueda.classList.add('d-none');
+                if (siguiente && sentinelaCerca()) cargarMas();
+            });
+    }
+
+    if (buscador) {
+        buscador.addEventListener('input', function() {
+            clearTimeout(esperaBusqueda);
+            esperaBusqueda = setTimeout(buscarAhora, 300);
+        });
+        buscador.addEventListener('keydown', function(ev) {
+            if (ev.key === 'Enter') { ev.preventDefault(); clearTimeout(esperaBusqueda); buscarAhora(); }
+        });
+    }
+
+    // Los enlaces de los filtros se dibujaron antes de escribir en el buscador: les agrega el texto actual.
+    document.addEventListener('click', function(ev) {
+        const enlace = ev.target.closest && ev.target.closest('.js-filtro-activos a:not(#btnLimpiarFiltroTabla)');
+        const texto = buscador ? buscador.value.trim() : '';
+        if (!enlace || !texto) return;
+        const destino = new URL(enlace.href, location.href);
+        destino.searchParams.set('buscar', texto);
+        enlace.href = destino.toString();
+    }, true);
+
+    if ('IntersectionObserver' in window) {
+        new IntersectionObserver(function(entradas) {
+            if (entradas.some(function(e) { return e.isIntersecting; })) cargarMas();
+        }, {root: caja, rootMargin: '200px'}).observe(sentinela);
+    }
+})();
+
 const btnAbrirMasivoBandeja = document.getElementById('btnAbrirMasivoBandeja');
 if (btnAbrirMasivoBandeja) btnAbrirMasivoBandeja.addEventListener('click', abrirModalMasivoInventario);
 const btnEliminarSeleccion = document.getElementById('btnEliminarSeleccionInventario');
@@ -2395,6 +2568,8 @@ function construirUrlExportacionInventario(modo) {
 
     if (search) url.searchParams.append('search', search);
     url.searchParams.append('search_field', searchField);
+    const buscarRapido = document.getElementById('inventarioBuscarRapido')?.value.trim() || '';
+    if (buscarRapido) url.searchParams.append('buscar', buscarRapido);
     url.searchParams.append('limit', '-1');
     url.searchParams.append('modo', modo);
     if (proyecto) url.searchParams.append('proyecto', proyecto);
@@ -2430,12 +2605,186 @@ const modalImportarInventario = document.getElementById('modalImportar');
 const archivoImportarInput = document.getElementById('archivoImportar');
 const archivoImportarNombre = document.getElementById('archivoImportarNombre');
 
+const btnImportarConfirmar = document.getElementById('btnImportarConfirmar');
+const importModoInput = document.getElementById('importModo');
+const importFirmaInput = document.getElementById('importFirma');
+const importCorreccionesInput = document.getElementById('importCorrecciones');
+let importErroresPreview = [];
+// {fila: {columna: valor}} editadas en la vista previa; se envían al revisar y al confirmar.
+let importCorrecciones = {};
+
+const CAMPOS_IMPORT_LABEL = {
+    fecha_recepcion: 'Fecha recepción', fecha_entrega: 'Fecha entrega', estado_inventario: 'Estado',
+    cliente: 'Cliente', cliente_otro: 'Cliente (texto)', marca: 'Marca', sku: 'SKU', caja: 'Caja', modulo: 'Módulo',
+    fecha_instalacion: 'Fecha instalación',
+    tipo_medidor: 'Tipo medidor', bodega: 'Bodega', entregado_a_info: 'Entregado a',
+    entregado_a_nombre: 'Entregado a', observaciones: 'Observaciones', operador: 'Operador',
+    abonado: 'Abonado', direccion_ip: 'IP', ip: 'IP', apn: 'APN', medidor: 'Medidor',
+    medidor_otro: 'Medidor (texto)', modelo: 'Modelo', imei: 'IMEI', tecnico_responsable: 'Técnico',
+    puerto: 'Puerto', marca_secundaria: 'Marca secundaria', retirado: 'Retirado',
+    serie_secundaria: 'Serie secundaria', irregularidad: 'Irregularidad', proyecto: 'Proyecto'
+};
+
+function escImport(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, function(c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+}
+
+function resetPreviewImportacion() {
+    if (importModoInput) importModoInput.value = 'previsualizar';
+    if (importFirmaInput) importFirmaInput.value = '';
+    importErroresPreview = [];
+    importCorrecciones = {};
+    if (importCorreccionesInput) importCorreccionesInput.value = '{}';
+    if (btnImportarConfirmar) btnImportarConfirmar.classList.add('d-none');
+    if (btnImportarSubmit) btnImportarSubmit.classList.remove('d-none');
+    var resultados = document.getElementById('importResultados');
+    if (resultados) resultados.style.display = 'none';
+}
+
+function descargarErroresPreviewCsv() {
+    if (!importErroresPreview.length) return;
+    var columnas = [];
+    var filas = importErroresPreview.map(function(err) {
+        var datos = {};
+        try { datos = JSON.parse(err.datos || '{}') || {}; } catch (e) { datos = {}; }
+        Object.keys(datos).forEach(function(k) { if (columnas.indexOf(k) < 0) columnas.push(k); });
+        return { fila: err.fila, motivo: err.motivo, datos: datos };
+    });
+    var celda = function(v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; };
+    var lineas = [['Fila', 'Motivo'].concat(columnas).map(celda).join(';')];
+    filas.forEach(function(f) {
+        lineas.push([f.fila, f.motivo].concat(columnas.map(function(c) { return f.datos[c]; })).map(celda).join(';'));
+    });
+    var blob = new Blob(['\ufeff' + lineas.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'errores_vista_previa.csv';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function() { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+function tablaFilasCorregibles(filas, titulo, claseTitulo) {
+    var html = '<div class="mt-3"><strong class="' + claseTitulo + '">' + titulo + '</strong>' +
+        '<div class="table-responsive mt-1" style="max-height:260px;overflow:auto;"><table class="table table-sm table-bordered bg-white mb-0 small align-middle">' +
+        '<thead><tr><th style="width:60px;">Fila</th><th>Problema</th><th style="min-width:220px;">Corregir aquí</th></tr></thead><tbody>';
+    filas.slice(0, 100).forEach(function(item) {
+        var editables = (item.campos || []).filter(function(c) { return c.col !== null && c.col !== undefined; });
+        var inputs = editables.map(function(c) {
+            var previo = (importCorrecciones[item.fila] || {})[c.col];
+            var valor = previo !== undefined ? previo : (c.valor || '');
+            return '<label class="d-block mb-1"><span class="text-muted">' + escImport(c.columna) + '</span>' +
+                '<input type="text" class="form-control form-control-sm js-import-correccion" data-fila="' + escImport(item.fila) +
+                '" data-col="' + escImport(c.col) + '" value="' + escImport(valor) + '"></label>';
+        }).join('');
+        html += '<tr><td>' + escImport(item.fila) + '</td><td>' +
+            (item.clave ? '<div class="fw-semibold">' + escImport(item.clave) + '</div>' : '') +
+            '<div style="white-space:pre-line;">' + escImport(item.motivo) + '</div></td><td>' +
+            (inputs || '<span class="text-muted">—</span>') + '</td></tr>';
+    });
+    html += '</tbody></table></div>';
+    if (filas.length > 100) {
+        html += '<div class="small text-muted mt-1">Se muestran 100 de ' + filas.length + '.</div>';
+    }
+    return html + '</div>';
+}
+
+function registrarCorreccionImport(input) {
+    var fila = input.dataset.fila;
+    importCorrecciones[fila] = importCorrecciones[fila] || {};
+    importCorrecciones[fila][input.dataset.col] = input.value;
+    importCorreccionesInput.value = JSON.stringify(importCorrecciones);
+    btnImportarConfirmar.classList.add('d-none');
+    var aviso = document.getElementById('importAvisoCorrecciones');
+    if (aviso) aviso.classList.remove('d-none');
+}
+
+function renderPreviewImportacion(data) {
+    var resultadosDiv = document.getElementById('importResultados');
+    var mensajeDiv = document.getElementById('importMensaje');
+    resultadosDiv.style.display = 'block';
+    importErroresPreview = data.errores || [];
+    var advertencias = data.advertencias || [];
+    var aGuardar = (data.creadas || 0) + (data.actualizadas || 0);
+    var tarjeta = function(valor, clase, texto) {
+        return '<div class="col-6 col-md"><div class="border rounded p-2 bg-white"><div class="fs-4 fw-bold ' + clase + '">' +
+            valor + '</div><div class="small">' + texto + '</div></div></div>';
+    };
+
+    var html = '<strong><i class="bi bi-eye me-1"></i>Vista previa — todavía no se guardó nada</strong>';
+    html += '<div class="row g-2 my-2 text-center">' +
+        tarjeta(data.creadas || 0, 'text-success', 'Nuevos') +
+        tarjeta(data.actualizadas || 0, 'text-primary', 'Con cambios') +
+        tarjeta(data.sin_cambios || 0, 'text-secondary', 'Sin cambios (se omiten)') +
+        tarjeta(data.con_advertencia || 0, 'text-warning', 'Con advertencia') +
+        tarjeta(data.fallidas || 0, 'text-danger', 'Con error') +
+        '</div>';
+
+    var ejemplos = data.ejemplos || {};
+    if (ejemplos.actualizar && ejemplos.actualizar.length) {
+        html += '<div class="small mt-2"><strong>Cambios detectados (ejemplos):</strong><ul class="mb-1">';
+        ejemplos.actualizar.forEach(function(e) {
+            var campos = (e.campos || []).map(function(c) { return CAMPOS_IMPORT_LABEL[c] || c; });
+            html += '<li>Fila ' + escImport(e.fila) + ' · ' + escImport(e.clave) + ': ' + escImport(campos.join(', ')) + '</li>';
+        });
+        html += '</ul></div>';
+    }
+    if (ejemplos.crear && ejemplos.crear.length) {
+        html += '<div class="small mt-1"><strong>Nuevos (ejemplos):</strong> ' +
+            ejemplos.crear.map(function(e) { return escImport(e.clave); }).join(', ') + '</div>';
+    }
+
+    if (advertencias.length) {
+        html += tablaFilasCorregibles(
+            advertencias,
+            '<i class="bi bi-exclamation-circle me-1"></i>Filas con advertencia (se importan y quedan "por verificar" en el inventario)',
+            'text-warning-emphasis'
+        );
+    }
+    if (importErroresPreview.length) {
+        html += tablaFilasCorregibles(
+            importErroresPreview,
+            '<i class="bi bi-x-octagon me-1"></i>Filas con error (no se importan hasta corregirlas)',
+            'text-danger'
+        );
+        html += '<button type="button" class="btn btn-sm btn-outline-danger mt-1" id="btnDescargarErroresPreview"><i class="bi bi-download me-1"></i>Descargar errores (CSV)</button>';
+    }
+    if (advertencias.length || importErroresPreview.length) {
+        html += '<div id="importAvisoCorrecciones" class="alert alert-warning py-1 px-2 small mt-2 mb-0 d-none">' +
+            'Corregiste datos: pulsa <strong>Revisar archivo</strong> para ver el resultado antes de confirmar. El archivo original no se modifica.</div>';
+    }
+
+    if (aGuardar > 0) {
+        html += '<div class="small mt-2">Presiona <strong>Confirmar importación</strong> para guardar ' + aGuardar + ' equipo(s).';
+        if (data.con_advertencia) html += ' ' + data.con_advertencia + ' quedarán marcados "por verificar" hasta que un administrativo los apruebe.';
+        if (data.fallidas) html += ' Las filas con error no se guardan.';
+        html += '</div>';
+        mensajeDiv.className = 'alert alert-info mb-0';
+        importModoInput.value = 'confirmar';
+        importFirmaInput.value = data.firma || '';
+        btnImportarConfirmar.classList.remove('d-none');
+    } else {
+        html += '<div class="small mt-2"><strong>No hay nada nuevo que guardar</strong> en este archivo.</div>';
+        mensajeDiv.className = data.fallidas ? 'alert alert-warning mb-0' : 'alert alert-secondary mb-0';
+        btnImportarConfirmar.classList.add('d-none');
+    }
+    mensajeDiv.innerHTML = html;
+    var btnCsv = document.getElementById('btnDescargarErroresPreview');
+    if (btnCsv) btnCsv.addEventListener('click', descargarErroresPreviewCsv);
+    mensajeDiv.querySelectorAll('.js-import-correccion').forEach(function(input) {
+        input.addEventListener('input', function() { registrarCorreccionImport(input); });
+    });
+}
+
 if (archivoImportarInput && archivoImportarNombre) {
     archivoImportarInput.addEventListener('change', function() {
+        resetPreviewImportacion();
         var tieneArchivo = !!(archivoImportarInput.files && archivoImportarInput.files.length);
         archivoImportarNombre.textContent = tieneArchivo
             ? archivoImportarInput.files[0].name
-            : '.xlsx o .xls · una fila por equipo';
+            : '.xlsx o .csv · una fila por equipo';
         var zone = archivoImportarInput.closest('.delco-import-file-zone');
         if (zone) {
             if (tieneArchivo) zone.classList.add('has-file');
@@ -2446,114 +2795,92 @@ if (archivoImportarInput && archivoImportarNombre) {
 
 if (modalImportarInventario) {
     modalImportarInventario.addEventListener('show.bs.modal', function() {
-        var resultados = document.getElementById('importResultados');
         var progress = modalImportarInventario.querySelector('.delco-import-progress');
-        if (resultados) resultados.style.display = 'none';
+        resetPreviewImportacion();
         if (progress) progress.style.display = 'none';
+    });
+}
+
+function enviarImportacionInventario(modo, boton) {
+    const form = document.getElementById('formImportar');
+    const archivo = document.getElementById('archivoImportar').files[0];
+
+    if (!archivo) {
+        showToast('Selecciona un archivo antes de importar.', 'warning');
+        return;
+    }
+    importModoInput.value = modo;
+    if (modo === 'previsualizar') importFirmaInput.value = '';
+
+    window.ejecutarImportacionExcel({
+        url: "{% url 'inventario_importar' %}",
+        form: form,
+        submitBtn: boton,
+        modalEl: modalImportarInventario,
+        onSuccess: function(data) {
+            if (data.preview) {
+                if (data.success) {
+                    renderPreviewImportacion(data);
+                } else {
+                    const mensajePrev = document.getElementById('importMensaje');
+                    document.getElementById('importResultados').style.display = 'block';
+                    mensajePrev.className = 'alert alert-danger mb-0';
+                    mensajePrev.textContent = data.message || 'No se pudo leer el archivo.';
+                }
+                return;
+            }
+            const resultadosDiv = document.getElementById('importResultados');
+            const mensajeDiv = document.getElementById('importMensaje');
+            resultadosDiv.style.display = 'block';
+            btnImportarConfirmar.classList.add('d-none');
+
+            if (data.success) {
+                showToast(`✓ Importación lista: ${data.creadas || 0} nuevos, ${data.actualizadas || 0} actualizados.`, 'success', 6000);
+                mensajeDiv.className = 'alert alert-success mb-0';
+                let html = `<strong>✓ Importación guardada</strong><br>Nuevos: ${data.creadas || 0} · Actualizados: ${data.actualizadas || 0} · Sin cambios: ${data.sin_cambios || 0} · Con advertencia: ${data.con_advertencia || 0} · Con error: ${data.fallidas || 0}`;
+                if (data.con_advertencia > 0) {
+                    html += `<div class="mt-2"><a href="?tipo={{ tipo }}&por_verificar=1" class="btn btn-outline-warning btn-sm"><i class="bi bi-exclamation-circle"></i> Ver equipos por verificar</a></div>`;
+                }
+                if (data.fallidas > 0 && data.importacion_id) {
+                    html += `<div class="mt-2"><a href="/importaciones/${data.importacion_id}/errores/" class="btn btn-warning btn-sm"><i class="bi bi-exclamation-triangle"></i> Ver y corregir errores</a> <a href="/importaciones/${data.importacion_id}/errores/excel/" class="btn btn-outline-danger btn-sm"><i class="bi bi-file-earmark-excel"></i> Descargar errores</a></div>`;
+                    mensajeDiv.innerHTML = html;
+                } else {
+                    mensajeDiv.innerHTML = html;
+                    setTimeout(() => location.reload(), 3000);
+                }
+            } else {
+                showToast(`✗ Importación con errores: ${data.fallidas || 0} fallidas.`, 'danger', 0);
+                mensajeDiv.className = 'alert alert-danger mb-0';
+                let html = `<strong>✗ Error en la importación</strong><br>${escImport(data.message)}`;
+                if (data.importacion_id) {
+                    html += `<div class="mt-2"><a href="/importaciones/${data.importacion_id}/errores/" class="btn btn-warning btn-sm"><i class="bi bi-exclamation-triangle"></i> Ver y corregir errores</a></div>`;
+                }
+                mensajeDiv.innerHTML = html;
+            }
+        },
+        onError: function(err) {
+            showToast('Error de conexión al importar: ' + (err.message || ''), 'danger', 0);
+            document.getElementById('importMensaje').className = 'alert alert-danger mb-0';
+            document.getElementById('importMensaje').textContent = 'Error: ' + (err.message || '');
+            document.getElementById('importResultados').style.display = 'block';
+        }
     });
 }
 
 if (btnImportarSubmit) {
     btnImportarSubmit.addEventListener('click', function() {
-        const form = document.getElementById('formImportar');
-        const archivo = document.getElementById('archivoImportar').files[0];
-
-        if (!archivo) {
-            showToast('Selecciona un archivo antes de importar.', 'warning');
-            return;
-        }
-
-        window.ejecutarImportacionExcel({
-            url: "{% url 'inventario_importar' %}",
-            form: form,
-            submitBtn: btnImportarSubmit,
-            modalEl: modalImportarInventario,
-            onSuccess: function(data) {
-                const resultadosDiv = document.getElementById('importResultados');
-                const mensajeDiv = document.getElementById('importMensaje');
-                resultadosDiv.style.display = 'block';
-
-                if (data.success) {
-                    showToast(`✓ Importación exitosa: ${data.exitosas} registros importados.`, 'success', 6000);
-                    mensajeDiv.className = 'alert alert-success mb-0';
-                    let html = `<strong>✓ Importación exitosa!</strong><br>${data.message}<br>Exitosas: ${data.exitosas}<br>Fallidas: ${data.fallidas}`;
-                    if (data.fallidas > 0 && data.errores_resumen && data.errores_resumen.length > 0) {
-                        html += `<div class="mt-3 p-2 bg-light border rounded"><strong><i class="bi bi-exclamation-circle text-warning"></i> Resumen de Errores Más Comunes:</strong><ul class="mb-2 mt-2 small">`;
-                        data.errores_resumen.forEach(err => { html += `<li><strong>${err.count} filas:</strong> ${err.motivo}</li>`; });
-                        html += `</ul></div><a href="/importaciones/${data.importacion_id}/errores/" class="btn btn-warning btn-sm mt-2"><i class="bi bi-exclamation-triangle"></i> Ver Todos los Errores y Corregir</a>`;
-                    }
-                    mensajeDiv.innerHTML = html;
-                    setTimeout(() => location.reload(), 3000);
-                } else {
-                    showToast(`✗ Importación con errores: ${data.fallidas || 0} fallidas.`, 'danger', 0);
-                    mensajeDiv.className = 'alert alert-danger mb-0';
-                    let html = `<strong>✗ Error en la importación</strong><br>${data.message}<br>Exitosas: ${data.exitosas || 0}<br>Fallidas: ${data.fallidas || 0}`;
-                    if (data.fallidas > 0 && data.errores_resumen && data.errores_resumen.length > 0) {
-                        html += `<div class="mt-3 p-2 bg-light border rounded"><strong><i class="bi bi-exclamation-circle text-danger"></i> Errores Más Comunes:</strong><ul class="mb-2 mt-2 small">`;
-                        data.errores_resumen.forEach(err => { html += `<li><strong>${err.count} filas:</strong> ${err.motivo}</li>`; });
-                        html += `</ul></div>`;
-                        if (data.importacion_id) {
-                            html += `<a href="/importaciones/${data.importacion_id}/errores/" class="btn btn-warning btn-sm mt-2"><i class="bi bi-exclamation-triangle"></i> Ver Todos los Errores y Corregir</a>`;
-                        }
-                    }
-                    mensajeDiv.innerHTML = html;
-                }
-            },
-            onError: function(err) {
-                showToast('Error de conexión al importar: ' + (err.message || ''), 'danger', 0);
-                document.getElementById('importMensaje').className = 'alert alert-danger mb-0';
-                document.getElementById('importMensaje').textContent = 'Error: ' + (err.message || '');
-                document.getElementById('importResultados').style.display = 'block';
-            }
-        });
+        enviarImportacionInventario('previsualizar', btnImportarSubmit);
     });
 }
-
-// =============================================
-// DataTables con filtros estilo Excel
-// =============================================
-var dataTableInstance = null;
-
-$(document).ready(function() {
-    // Suprimir warnings de DataTables (por ejemplo, columnas incorrectas en tabla vacía)
-    $.fn.dataTable.ext.errMode = 'none';
-    // La paginación y filtros principales se manejan en servidor.
-    // DataTables se usa solo para ordenación visual de la página actual.
-    try {
-        dataTableInstance = $('#tablaInventario').DataTable({
-            language: {
-                url: 'https://cdn.datatables.net/plug-ins/1.13.7/i18n/es-ES.json'
-            },
-            dom: 'rt',
-            paging: false,
-            searching: false,
-            info: false,
-            order: [[0, 'asc']],
-            autoWidth: false,
-            columnDefs: [
-                {
-                    targets: -1,
-                    orderable: false,
-                    searchable: false
-                }
-            ]
-        });
-
-        console.log('✓ DataTables cargado correctamente');
-    } catch(e) {
-        console.log('Info: DataTables no pudo inicializarse (tabla podría estar vacía)');
-    }
-});
-
-// Destruir y reinicializar DataTables cuando cambio de tab
-document.querySelectorAll('.nav-tabs a').forEach(link => {
-    link.addEventListener('click', function(e) {
-        // Destruir tabla anterior si existe
-        if ($.fn.DataTable.isDataTable('#tablaInventario')) {
-            $('#tablaInventario').DataTable().destroy();
+if (btnImportarConfirmar) {
+    btnImportarConfirmar.addEventListener('click', function() {
+        if (!importFirmaInput.value) {
+            showToast('Primero revisa el archivo.', 'warning');
+            return;
         }
+        enviarImportacionInventario('confirmar', btnImportarConfirmar);
     });
-});
+}
 
 })();
 </script>

@@ -66,6 +66,7 @@ class Medidor(models.Model):
         help_text='Bodega de origen o referencia'
     )
     marca = models.CharField(max_length=100, blank=True, editable=False, help_text='Marca (solo lectura)')
+    sku = models.CharField(max_length=100, blank=True, default='', help_text='SKU del medidor (planilla)')
     caja = models.CharField(
         max_length=50,
         null=True,
@@ -153,6 +154,9 @@ class Medidor(models.Model):
     fecha_creacion = models.DateTimeField(auto_now_add=True)
     fecha_actualizacion = models.DateTimeField(auto_now=True)
     observaciones = models.TextField(blank=True)
+    advertencia_importacion = models.TextField(
+        blank=True, default='', help_text='Datos a verificar desde la importación; vacío = aprobado'
+    )
 
     eliminado = models.BooleanField(
         default=False,
@@ -246,6 +250,8 @@ class SimCard(models.Model):
         blank=True,
         help_text='Fecha de entrega al técnico o instalación'
     )
+    fecha_instalacion = models.DateField(null=True, blank=True, help_text='Fecha de instalación (planilla)')
+    marca = models.CharField(max_length=100, blank=True, default='', help_text='Marca de la SIM (planilla)')
     
     estado_inventario = models.ForeignKey(
         EstadoInventario,
@@ -343,6 +349,9 @@ class SimCard(models.Model):
     )
     
     fecha_creacion = models.DateTimeField(auto_now_add=True)
+    advertencia_importacion = models.TextField(
+        blank=True, default='', help_text='Datos a verificar desde la importación; vacío = aprobado'
+    )
 
     eliminado = models.BooleanField(
         default=False,
@@ -469,6 +478,9 @@ class Modem(models.Model):
         blank=True,
         default='',
         help_text='Observaciones del administrativo'
+    )
+    advertencia_importacion = models.TextField(
+        blank=True, default='', help_text='Datos a verificar desde la importación; vacío = aprobado'
     )
     
     # ===== CAMPOS NARANJAS (ocultos para administrativo - solo admin/auditor) =====

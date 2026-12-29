@@ -1,0 +1,50 @@
+<div class="card shadow-sm mb-4 delco-panel-card" id="datos-informe">
+  <div class="card-header card-header-delco py-2 d-flex flex-wrap justify-content-between gap-2">
+    <h6 class="mb-0"><i class="bi bi-camera"></i> Fotos del trabajo y sus datos</h6>
+    <span class="small">Toca una foto para ampliarla</span>
+  </div>
+  <div class="card-body">
+    {% for seccion in secciones %}
+    <section class="delco-seccion">
+      <h3 class="h6 mb-3"><i class="bi {{ seccion.icono }}"></i> {{ seccion.titulo }}</h3>
+      {% if seccion.bloques %}
+      <div class="delco-pares">
+        {% for bloque in seccion.bloques %}
+        <div class="delco-par{% if bloque.fotos|length > 1 %} is-doble{% endif %}">
+          <div class="delco-par-fotos">
+            {% for foto in bloque.fotos %}
+            <a class="delco-par-foto" href="{{ foto.url }}" data-delco-lightbox data-title="{{ foto.titulo }}" data-dato="{{ foto.dato }}" data-download="{{ foto.download_url|default:foto.url }}" target="_blank" rel="noopener">
+              <img src="{{ foto.url }}" alt="{{ foto.titulo }}" loading="lazy" onerror="this.parentNode.classList.add('is-sin-foto')">
+              <span class="delco-par-sin-foto"><i class="bi bi-file-earmark"></i> Abrir archivo</span>
+              <span class="delco-par-titulo">{{ foto.titulo }}</span>
+            </a>
+            {% endfor %}
+          </div>
+          {% if bloque.filas %}
+          <dl class="delco-par-datos">
+            {% for fila in bloque.filas %}
+            <div>
+              <dt>{{ fila.etiqueta }}</dt>
+              <dd>{% include 'reportes/_informe_valor.html' %}</dd>
+            </div>
+            {% endfor %}
+          </dl>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+      {% if seccion.filas %}
+      <dl class="delco-datos-lista delco-seccion-datos">
+        {% for fila in seccion.filas %}
+        <div>
+          <dt>{{ fila.etiqueta }}</dt>
+          <dd>{% include 'reportes/_informe_valor.html' %}</dd>
+        </div>
+        {% endfor %}
+      </dl>
+      {% endif %}
+    </section>
+    {% endfor %}
+  </div>
+</div>

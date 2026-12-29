@@ -149,6 +149,7 @@ from importaciones.utils import (
     exportar_equipos_excel,
     exportar_equipos_excel_completo,
     generar_plantilla_inventario,
+    tutorial_importacion_inventario,
     exportar_clientes_excel,
     exportar_clientes_excel_completo,
 )
@@ -763,6 +764,73 @@ def _destino_moreapp_interno(valor, default):
     return path + consulta
 
 
+def _textos_busqueda_moreapp(validados):
+    """{id: (texto de la fila sin tildes, id de MoreApp)}. En caché corta; la clave cambia al llegar o validar informes."""
+    from django.core.cache import cache
+    from django.db.models import Count, Max
+    from integraciones.reader import cliente_visible_desde_informe
+    from ordenes_trabajo.models import IntegracionMoreApp
+    from web.informe_revision import texto_para_lista
+
+    base = IntegracionMoreApp.objects.filter(
+        eliminado=False,
+        estado_revision__in=('REVISADO',) if validados else ('PENDIENTE', 'CON_ADVERTENCIA'),
+    )
+    marca = base.aggregate(n=Count('pk'), ultimo=Max('pk'), proceso=Max('fecha_procesamiento'))
+    proceso = marca['proceso'].timestamp() if marca['proceso'] else 0
+    clave = 'moreapp_busqueda:%d:%s:%s:%s' % (bool(validados), marca['n'], marca['ultimo'], int(proceso))
+    textos = cache.get(clave)
+    if textos is None:
+        textos = {}
+        for reg in base.only(
+            'id', 'nombre_formulario', 'moreapp_submission_id', 'numero_correlativo', 'revisado_nombre',
+            'descripcion_alerta', 'datos_procesados', 'datos_recibidos',
+        ).iterator(chunk_size=200):
+            codigo, nombre = cliente_visible_desde_informe(reg)
+            fila = _texto_sin_acentos(' '.join((
+                reg.nombre_formulario or '',
+                '#%s' % (reg.numero_correlativo or reg.pk), codigo, nombre,
+                _tecnico_visible_moreapp(reg), reg.revisado_nombre or '', texto_para_lista(reg),
+            )))
+            textos[reg.pk] = (fila, (reg.moreapp_submission_id or '').casefold())
+        cache.set(clave, textos, 120)
+    return textos
+
+
+def _buscar_informes_moreapp(qs, texto, validados=False):
+    """Búsqueda rápida: cada palabra debe aparecer en la fila. No distingue tildes ni mayúsculas."""
+    palabras = _texto_sin_acentos(texto).split()[:6]
+    if not palabras:
+        return qs
+    # El id de MoreApp no se ve en la lista: solo cuenta si se pega completo o casi.
+    return qs.filter(pk__in=[
+        pk for pk, (fila, envio) in _textos_busqueda_moreapp(validados).items()
+        if all(palabra in fila or (len(palabra) >= 8 and palabra in envio) for palabra in palabras)
+    ])
+
+
+def _preparar_filas_validacion(registros, umbral_7d):
+    """Datos visibles de cada fila de la cola."""
+    from integraciones.reader import cliente_visible_desde_informe
+    from web.informe_revision import texto_para_lista
+    from web.validacion_informes import es_historico_tardio, fecha_envio_moreapp
+
+    for reg in registros:
+        codigo, nombre = cliente_visible_desde_informe(reg)
+        reg.cliente_codigo_visible = codigo
+        reg.cliente_visible = nombre or codigo
+        reg.fecha_envio = fecha_envio_moreapp(reg)
+        reg.tecnico_visible = _tecnico_visible_moreapp(reg)
+        reg.historico_tardio = es_historico_tardio(reg)
+        reg.envejecido = bool(
+            reg.estado_revision in ('PENDIENTE', 'CON_ADVERTENCIA')
+            and reg.fecha_recepcion
+            and reg.fecha_recepcion < umbral_7d
+            and not reg.historico_tardio
+        )
+        reg.alerta_preview = texto_para_lista(reg)
+
+
 @role_required(['ADMIN', 'ADMINISTRATIVO'])
 def validacion_moreapp_view(request):
     """Cola de informes MoreApp que un administrativo todavía no valida."""
@@ -784,8 +852,6 @@ def validacion_moreapp_view(request):
 
     from web.validacion_informes import (
         aplicar_filtros_llegada,
-        es_historico_tardio,
-        fecha_envio_moreapp,
         filtrar_solo_historicos_tardios,
         ordenar_por_llegada,
     )
@@ -843,17 +909,7 @@ def validacion_moreapp_view(request):
                 fecha_recepcion__lt=umbral_7d,
             )
     if buscar:
-        ids_tecnico = _ids_por_tecnico_visible(qs, [buscar])
-        qs = qs.filter(
-            Q(nombre_formulario__icontains=buscar)
-            | Q(moreapp_submission_id__icontains=buscar)
-            | Q(datos_procesados__cliente_nombre__icontains=buscar)
-            | Q(datos_procesados__cliente_codigo__icontains=buscar)
-            | Q(descripcion_alerta__icontains=buscar)
-            | Q(revisado_nombre__icontains=buscar)
-            | Q(datos_procesados__tecnico_responsable__icontains=buscar)
-            | Q(pk__in=ids_tecnico)
-        )
+        qs = _buscar_informes_moreapp(qs, buscar, validados=cola == 'validados')
     if formulario:
         if IntegracionMoreApp.objects.filter(eliminado=False, nombre_formulario__iexact=formulario).exists():
             qs = qs.filter(
@@ -886,6 +942,7 @@ def validacion_moreapp_view(request):
         qs = qs.filter(consulta_tecnico | Q(pk__in=ids_tecnico))
     if cliente:
         # Solo campos del informe MoreApp (incl. NROCLIENTE en data.buscar).
+        qs_antes_cliente = qs
         qs = qs.filter(
             Q(datos_procesados__cliente_nombre__icontains=cliente)
             | Q(datos_procesados__cliente_codigo__icontains=cliente)
@@ -895,6 +952,17 @@ def validacion_moreapp_view(request):
             | Q(datos_recibidos__data__buscarCliente__CLIENTE1__icontains=cliente)
             | Q(datos_recibidos__data__cliente__icontains=cliente)
         )
+        # #region agent log
+        try:
+            import json as _dbg_json, time as _dbg_time
+            _en_filtro = set(qs.values_list('pk', flat=True)[:5000])
+            _con_bloque = set(qs_antes_cliente.filter(
+                Q(datos_recibidos__data__Buscar_cliente__NROCLIENTE__icontains=cliente)
+            ).values_list('pk', flat=True)[:5000])
+            open(r'c:\Users\DelcoChile TI\Desktop\APPS PROG\DELCO_INVT\.cursor\debug-7618a8.log', 'a', encoding='utf-8').write(_dbg_json.dumps({'sessionId': '7618a8', 'hypothesisId': 'F', 'location': 'web/views.py:validacion cliente', 'message': 'filtro de cliente sin Buscar_cliente', 'data': {'coincidencias_filtro_actual': len(_en_filtro), 'con_Buscar_cliente': len(_con_bloque), 'omitidos_por_filtro': len(_con_bloque - _en_filtro)}, 'timestamp': int(_dbg_time.time() * 1000)}) + '\n')
+        except Exception:
+            pass
+        # #endregion
     if revisado:
         qs = qs.filter(revisado_nombre__icontains=revisado)
     qs = aplicar_filtros_llegada(
@@ -907,6 +975,31 @@ def validacion_moreapp_view(request):
         qs = ordenar_por_llegada(qs, orden, validados=True)
     else:
         qs = ordenar_por_llegada(qs, orden)
+
+    page_obj, per_page = paginar_consulta(request, qs)
+    registros = list(page_obj.object_list)
+    _preparar_filas_validacion(registros, umbral_7d)
+    query_params = consulta_sin_pagina(request.GET)
+    query_params.pop('parcial', None)
+    hay_filtros = bool(
+        cola or buscar or formulario or tecnico or cliente or revisado
+        or fecha_desde or fecha_hasta or periodo or (orden and orden != "recientes")
+    )
+    volver_a = request.path + ('?' + query_params.urlencode() if query_params else '')
+
+    # Buscador y scroll: solo las filas, sin armar las opciones de los filtros.
+    if request.GET.get('parcial') == 'filas':
+        from django.template.loader import render_to_string
+
+        return JsonResponse({
+            'html': render_to_string('operacional/_filas_validacion.html', {
+                'registros': registros, 'cola': cola, 'buscar': buscar,
+                'hay_filtros': hay_filtros, 'volver_a': volver_a,
+            }, request=request),
+            'has_next': page_obj.has_next(),
+            'hasta': page_obj.end_index(),
+            'total': page_obj.paginator.count,
+        })
 
     base_formularios = IntegracionMoreApp.objects.filter(eliminado=False).exclude(nombre_formulario="")
     if cola == "validados":
@@ -960,42 +1053,6 @@ def validacion_moreapp_view(request):
             agregar_opcion_unica(clientes_filtro, vistos_clientes, valor)
     clientes_filtro.sort(key=lambda item: item.casefold())
 
-    page_obj, per_page = paginar_consulta(request, qs)
-    registros = list(page_obj.object_list)
-    from integraciones.reader import cliente_codigo_desde_informe
-
-    for reg in registros:
-        datos = reg.datos_procesados if isinstance(reg.datos_procesados, dict) else {}
-        bloqueos = _extraer_bloqueos_operativos_registro(reg)
-        codigo_cliente = cliente_codigo_desde_informe(reg)
-        reg.cliente_codigo_visible = codigo_cliente
-        reg.cliente_visible = datos.get('cliente_nombre') or codigo_cliente or ''
-        reg.fecha_visible = _fecha_desde_json_moreapp(reg)
-        reg.fecha_envio = fecha_envio_moreapp(reg)
-        reg.tecnico_visible = _tecnico_visible_moreapp(reg)
-        reg.historico_tardio = es_historico_tardio(reg)
-        reg.envejecido = bool(
-            reg.estado_revision in ('PENDIENTE', 'CON_ADVERTENCIA')
-            and reg.fecha_recepcion
-            and reg.fecha_recepcion < umbral_7d
-            and not reg.historico_tardio
-        )
-        if bloqueos:
-            primero = bloqueos[0]
-            equipo = ' '.join(
-                filter(None, [primero.get('tipo_equipo'), primero.get('identificador')])
-            ).strip()
-            motivo = (primero.get('motivo') or '').strip()
-            reg.alerta_preview = f'{equipo + ": " if equipo else ""}{motivo}'.strip()[:180]
-        else:
-            reg.alerta_preview = (reg.descripcion_alerta or '')[:180]
-
-    query_params = consulta_sin_pagina(request.GET)
-    hay_filtros = bool(
-        cola or buscar or formulario or tecnico or cliente or revisado
-        or fecha_desde or fecha_hasta or periodo or (orden and orden != "recientes")
-    )
-
     etiquetas_cola = {
         "pendientes": "Sin advertencia",
         "advertencia": "Con advertencia",
@@ -1028,7 +1085,6 @@ def validacion_moreapp_view(request):
             "Orden",
             "Más antiguos primero" if orden == "antiguos" else "Más recientes primero",
         ) if orden and orden != "recientes" else None,
-        pastilla_filtro(request.GET, ("q",), "Buscar", buscar),
     ):
         if pastilla:
             filtros_activos.append(pastilla)
@@ -1052,7 +1108,7 @@ def validacion_moreapp_view(request):
     return render(request, 'operacional/validacion_moreapp.html', {
         'registros': registros,
         'page_obj': page_obj,
-        'query_string': query_params.urlencode(),
+        'volver_a': volver_a,
         'cola': cola,
         'buscar': buscar,
         'formulario': formulario,
@@ -1424,6 +1480,57 @@ def moreapp_marcar_revision_view(request, pk):
 
 @role_required(['ADMIN', 'ADMINISTRATIVO'])
 @require_POST
+def moreapp_corregir_view(request, pk):
+    """Guarda datos corregidos de un informe por validar. El inventario se mueve recién al validar."""
+    from django.db import transaction
+    from django.urls import reverse
+    from ordenes_trabajo.models import IntegracionMoreApp
+    from web.informe_revision import guardar_correcciones
+    from web.moreapp_avisos import invalidar_caches_aviso_moreapp
+    from web.validacion_asignacion import usuario_puede_validar_informe
+
+    destino = _destino_moreapp_interno(
+        request.POST.get('next'), reverse('reportes_moreapp_detalle', kwargs={'pk': pk}))
+    with transaction.atomic():
+        registro = get_object_or_404(
+            IntegracionMoreApp.objects.select_for_update(), pk=pk, eliminado=False)
+        if not usuario_puede_validar_informe(request.user, registro):
+            messages.error(request, 'Este formulario no está asignado a tu rol para corregirlo.')
+            return redirect(destino)
+        if registro.estado_revision not in ('PENDIENTE', 'CON_ADVERTENCIA') or not informe_moreapp_completo(registro):
+            messages.error(request, 'Solo se pueden corregir informes completos que falta validar.')
+            return redirect(destino)
+        resultado = guardar_correcciones(
+            registro, request.POST.dict(), _nombre_cuenta_usuario(request.user))
+
+    cambios = resultado['cambios']
+    if not cambios:
+        messages.info(request, 'No había cambios que guardar.')
+        return redirect(destino)
+    invalidar_caches_aviso_moreapp()
+    register_audit_event(
+        AuditEvent(
+            actor_id=getattr(request.user, 'id', None),
+            action='MOREAPP_CORRECCION',
+            entity='IntegracionMoreApp',
+            entity_id=str(registro.pk),
+            field_name='correcciones',
+            old_value={clave: cambio['antes'] for clave, cambio in cambios.items()},
+            new_value={clave: cambio['despues'] for clave, cambio in cambios.items()},
+            reason='Corrección administrativa de datos del informe MoreApp',
+        )
+    )
+    quedan = len(resultado['problemas'] or [])
+    if quedan:
+        messages.warning(request, 'Corrección guardada. Todavía queda%s %d punto%s por revisar.' % (
+            '' if quedan == 1 else 'n', quedan, '' if quedan == 1 else 's'))
+    else:
+        messages.success(request, 'Corrección guardada. El informe quedó listo para validar.')
+    return redirect(destino)
+
+
+@role_required(['ADMIN', 'ADMINISTRATIVO'])
+@require_POST
 def moreapp_reprocesar_view(request, pk):
     """Reaplica las actualizaciones de inventario para un registro MoreApp."""
     from ordenes_trabajo.models import IntegracionMoreApp
@@ -1500,6 +1607,39 @@ def _aplicar_rango_fecha(qs, campo, desde, hasta):
     if dia_hasta:
         qs = qs.filter(**{"%s__lte" % campo: dia_hasta})
     return qs
+
+
+CAMPOS_BUSQUEDA_RAPIDA = {
+    'medidor': [
+        'serie', 'sku', 'marca', 'caja', 'tipo_medidor', 'proyecto',
+        'entregado_a__nombre_interno', 'entregado_a_otro', 'entregado_a_info',
+        'cliente__numero_cliente', 'cliente__customer_name', 'cliente_otro',
+    ],
+    'sim': [
+        'imei', 'operador', 'abonado', 'direccion_ip', 'ip_fija', 'apn', 'marca', 'proyecto',
+        'en_custodia_de__nombre_interno', 'entregado_a_nombre', 'entregado_a_otro',
+        'cliente__numero_cliente', 'cliente__customer_name', 'cliente_otro',
+    ],
+    'modem': [
+        'marca', 'modelo', 'imei', 'serie', 'caja', 'proyecto',
+        'tecnico_responsable', 'entregado_a__nombre_interno', 'entregado_a_otro',
+        'cliente__numero_cliente', 'cliente__customer_name', 'cliente_otro',
+    ],
+}
+
+
+def _aplicar_busqueda_rapida(equipos, tipo, texto):
+    """Cada palabra debe aparecer en alguna columna (estado incluido); se combinan con Y."""
+    campos = CAMPOS_BUSQUEDA_RAPIDA.get(tipo, CAMPOS_BUSQUEDA_RAPIDA['medidor'])
+    for palabra in (texto or '').split()[:6]:
+        query = Q()
+        for campo in campos:
+            query |= Q(**{f'{campo}__icontains': palabra})
+        ids_estado = _ids_estado_por_busqueda(palabra)
+        if ids_estado:
+            query |= Q(estado_inventario_id__in=ids_estado)
+        equipos = equipos.filter(query)
+    return equipos
 
 
 @login_required
@@ -1587,6 +1727,11 @@ def inventario_list_view(request):
     if tipo == 'medidor' and tipo_medidor_filtro:
         equipos = equipos.filter(tipo_medidor__iexact=tipo_medidor_filtro)
 
+    total_por_verificar = equipos.exclude(advertencia_importacion='').count()
+    por_verificar = request.GET.get('por_verificar') == '1'
+    if por_verificar:
+        equipos = equipos.exclude(advertencia_importacion='')
+
     equipos = _aplicar_rango_fecha(equipos, 'fecha_recepcion', fecha_recepcion_desde, fecha_recepcion_hasta)
     equipos = _aplicar_rango_fecha(equipos, 'fecha_entrega', fecha_entrega_desde, fecha_entrega_hasta)
 
@@ -1596,6 +1741,7 @@ def inventario_list_view(request):
         if tipo == 'medidor':
             campos_por_tipo = {
                 'serie': 'serie__icontains',
+                'sku': 'sku__icontains',
                 'marca': 'marca__icontains',
                 'caja': 'caja__icontains',
                 'tipo_medidor': 'tipo_medidor__icontains',
@@ -1613,6 +1759,7 @@ def inventario_list_view(request):
             }
             campos_all = [
                 'serie__icontains',
+                'sku__icontains',
                 'marca__icontains',
                 'caja__icontains',
                 'tipo_medidor__icontains',
@@ -1632,6 +1779,7 @@ def inventario_list_view(request):
                 'abonado': 'abonado__icontains',
                 'direccion_ip': ['direccion_ip__icontains', 'ip_fija__icontains'],
                 'apn': 'apn__icontains',
+                'marca': 'marca__icontains',
                 # La custodia real vive en en_custodia_de; el texto del Excel en entregado_a_nombre.
                 'entregado_a': [
                     'en_custodia_de__nombre_interno__icontains',
@@ -1652,6 +1800,7 @@ def inventario_list_view(request):
                 'direccion_ip__icontains',
                 'ip_fija__icontains',
                 'apn__icontains',
+                'marca__icontains',
                 'en_custodia_de__nombre_interno__icontains',
                 'entregado_a_nombre__icontains',
                 'entregado_a_otro__icontains',
@@ -1729,6 +1878,10 @@ def inventario_list_view(request):
                     query |= Q(modulo=False)
             equipos = equipos.filter(query)
 
+    busqueda_rapida = request.GET.get('buscar', '').strip()
+    if busqueda_rapida:
+        equipos = _aplicar_busqueda_rapida(equipos, tipo, busqueda_rapida)
+
     # count() en QuerySet evita materializar todo el inventario en memoria
     if hasattr(equipos, 'count') and not isinstance(equipos, list):
         total_filtrado = equipos.count()
@@ -1776,6 +1929,18 @@ def inventario_list_view(request):
                 or getattr(equipo, 'cliente_otro', '')
                 or ''
             )
+
+    if request.GET.get('parcial') == 'filas':
+        from django.template.loader import render_to_string
+
+        return JsonResponse({
+            'html': render_to_string('inventario/_filas_inventario.html', {
+                'equipos': equipos, 'tipo': tipo, 'page_obj': page_obj, 'por_verificar': por_verificar,
+            }, request=request),
+            'has_next': page_obj.has_next(),
+            'hasta': page_obj.end_index(),
+            'total': total_filtrado,
+        })
 
     query_params = consulta_sin_pagina(request.GET)
     query_string = query_params.urlencode()
@@ -1853,6 +2018,8 @@ def inventario_list_view(request):
         'proyecto_seleccionado': proyecto_filtro,
         'caja_seleccionada': caja_filtro,
         'tipo_medidor_seleccionado': tipo_medidor_filtro,
+        'por_verificar': por_verificar,
+        'total_por_verificar': total_por_verificar,
         'proyectos_disponibles': proyectos_disponibles,
         'tipo_medidor_choices': Medidor.TIPO_MEDIDOR_CHOICES,
         'total_medidores_directos': Medidor.objects.filter(tipo_medidor='DIRECTO', eliminado=False).count(),
@@ -1860,6 +2027,10 @@ def inventario_list_view(request):
         'sim_resumen': sim_resumen,
         'busqueda': busqueda,
         'campo_busqueda': campo_busqueda,
+        'busqueda_rapida': busqueda_rapida,
+        'tutorial_importacion': tutorial_importacion_inventario(
+            {'sim': 'SIM', 'modem': 'MODEMS'}.get(tipo, 'MEDIDORES')
+        ),
         'fecha_recepcion_desde': fecha_legible(fecha_recepcion_desde),
         'fecha_recepcion_hasta': fecha_legible(fecha_recepcion_hasta),
         'fecha_entrega_desde': fecha_legible(fecha_entrega_desde),
@@ -1923,6 +2094,8 @@ def inventario_obtener_datos_view(request, pk):
                 'abonado': getattr(equipo, 'abonado', '') or '',
                 'direccion_ip': getattr(equipo, 'direccion_ip', '') or '',
                 'apn': getattr(equipo, 'apn', '') or '',
+                'marca': getattr(equipo, 'marca', '') or '',
+                'fecha_instalacion': equipo.fecha_instalacion.strftime('%Y-%m-%d') if equipo.fecha_instalacion else '',
                 'fecha_recepcion': equipo.fecha_recepcion.strftime('%Y-%m-%d') if equipo.fecha_recepcion else '',
                 'entregado_a_nombre': getattr(equipo, 'entregado_a_nombre', '') or '',
                 'en_custodia_de_id': getattr(equipo, 'en_custodia_de_id', '') or '',
@@ -1991,6 +2164,7 @@ def inventario_obtener_datos_view(request, pk):
                 'fecha_recepcion': equipo.fecha_recepcion.strftime('%Y-%m-%d') if equipo.fecha_recepcion else '',
                 'bodega': getattr(equipo, 'bodega', '') or '',
                 'marca': getattr(equipo, 'marca', '') or '',
+                'sku': getattr(equipo, 'sku', '') or '',
                 'caja': getattr(equipo, 'caja', '') or '',
                 'serie': getattr(equipo, 'serie', '') or '',
                 'modulo': 'SI' if getattr(equipo, 'modulo', None) is True else ('NO' if getattr(equipo, 'modulo', None) is False else ''),
@@ -2010,6 +2184,7 @@ def inventario_obtener_datos_view(request, pk):
                 'proyecto': getattr(equipo, 'proyecto', '') or '',
                 'tipo_medidor': getattr(equipo, 'tipo_medidor', '') or '',
             }
+        datos['advertencia_importacion'] = equipo.advertencia_importacion or ''
         
         return JsonResponse({
             'success': True,
@@ -2023,6 +2198,50 @@ def inventario_obtener_datos_view(request, pk):
             'success': False,
             'message': f'Error al obtener datos: {str(e)}'
         })
+
+
+CAMPOS_PLANILLA_POR_VERIFICAR = {
+    'medidor': {'fecha_recepcion': 'Fecha Recepción', 'marca': 'Marca', 'sku': 'SKU', 'modulo': 'Módulo'},
+    'sim': {
+        'operador': 'Operador', 'abonado': 'Abonado', 'direccion_ip': 'Dirección IP', 'apn': 'APN',
+        'fecha_recepcion': 'Fecha Recepción', 'marca': 'Marca', 'fecha_instalacion': 'Fecha Instalación',
+    },
+    'modem': {'marca': 'Marca', 'modelo': 'Modelo', 'imei': 'IMEI', 'fecha_recepcion': 'Fecha Recepción'},
+}
+
+
+def _corregir_planilla_por_verificar(equipo, tipo, post):
+    """Aplica los datos de planilla corregidos (``planilla_<campo>``) de un equipo con advertencia.
+
+    Devuelve (etiquetas cambiadas, mensaje de error o '').
+    """
+    from django.utils.dateparse import parse_date
+    from importaciones.utils import _parse_si_no
+
+    cambiados = []
+    for campo, etiqueta in CAMPOS_PLANILLA_POR_VERIFICAR.get(tipo, {}).items():
+        clave = f'planilla_{campo}'
+        if clave not in post:
+            continue
+        texto = post.get(clave, '').strip()
+        if campo.startswith('fecha_'):
+            valor = parse_date(texto) if texto else None
+            if texto and valor is None:
+                return cambiados, f'{etiqueta}: fecha no válida (usa AAAA-MM-DD)'
+        elif campo == 'modulo':
+            valor = _parse_si_no(texto) if texto else None
+            if texto and valor is None:
+                return cambiados, 'Módulo: escribe SI o NO'
+        elif campo == 'imei':
+            valor = texto or None
+            if valor and type(equipo).objects.filter(imei=valor).exclude(pk=equipo.pk).exists():
+                return cambiados, f'IMEI {valor} ya pertenece a otro módem'
+        else:
+            valor = texto
+        if getattr(equipo, campo) != valor:
+            setattr(equipo, campo, valor)
+            cambiados.append(etiqueta)
+    return cambiados, ''
 
 
 @login_required
@@ -2317,6 +2536,16 @@ def inventario_modificar_view(request, pk):
             equipo.proyecto = proyecto
             equipo.tipo_medidor = tipo_medidor
         
+        cambios_planilla = []
+        puede_aprobar = request.user.rol in ('ADMIN', 'ADMINISTRATIVO')
+        if puede_aprobar and equipo.advertencia_importacion:
+            cambios_planilla, error_planilla = _corregir_planilla_por_verificar(equipo, tipo, request.POST)
+            if error_planilla:
+                return JsonResponse({'success': False, 'message': error_planilla}, status=400)
+            if request.POST.get('aprobar_advertencia') == '1':
+                equipo.advertencia_importacion = ''
+                cambios_planilla.append('Advertencia de importación aprobada')
+
         origen_recepcion = _aplicar_llegada_bodega(equipo, tipo, before['estado_id'])
 
         # Guardar cambios
@@ -2414,6 +2643,7 @@ def inventario_modificar_view(request, pk):
             identificador = equipo.serie
 
         campos_cambiados = [etiquetas[k] for k in etiquetas.keys() if before.get(k) != after.get(k)]
+        campos_cambiados += cambios_planilla
         if campos_cambiados:
             observacion = f'Modificación {tipo_item} {identificador}. Campos: {", ".join(campos_cambiados)}'
             _registrar_movimiento_inventario(
@@ -2856,6 +3086,10 @@ def inventario_exportar_view(request):
 
     equipos = _aplicar_rango_fecha(equipos, 'fecha_recepcion', fecha_recepcion_desde, fecha_recepcion_hasta)
     equipos = _aplicar_rango_fecha(equipos, 'fecha_entrega', fecha_entrega_desde, fecha_entrega_hasta)
+
+    buscar_rapido = (request.GET.get('buscar') or '').strip()
+    if buscar_rapido:
+        equipos = _aplicar_busqueda_rapida(equipos, tipo, buscar_rapido)
     
     # Aplicar búsqueda (según filtros visibles en la tabla)
     if search:
@@ -3048,33 +3282,58 @@ def inventario_importar_view(request):
         else:
             tipo_nombre = 'MEDIDORES'
         
+        import hashlib
+        from collections import Counter
+
+        modo = (request.POST.get('modo') or '').strip().lower()
+        sha = hashlib.sha256()
+        for chunk in archivo.chunks():
+            sha.update(chunk)
+        firma = sha.hexdigest()
+        archivo.seek(0)
+        if modo == 'confirmar' and request.POST.get('firma') != firma:
+            return JsonResponse({
+                'success': False,
+                'message': 'El archivo cambió desde la vista previa. Vuelve a revisarlo antes de confirmar.',
+            })
+
+        try:
+            correcciones = json.loads(request.POST.get('correcciones') or '{}')
+        except ValueError:
+            correcciones = {}
+        if not isinstance(correcciones, dict):
+            correcciones = {}
+
         # Realizar importación (.xlsx o .csv)
         archivo = normalizar_archivo_importacion(archivo)
-        importacion = importar_equipos_excel(archivo, request.user, tipo_nombre)
-        
-        # Obtener resumen de errores si hay fallidas
-        errores_resumen = []
-        if importacion.fallidas > 0:
-            from collections import Counter
-            errores = importacion.errores.all()[:100]  # Limitar a 100 para análisis
-            
-            # Agrupar errores similares
-            motivos = [error.motivo for error in errores]
-            contador_errores = Counter(motivos)
-            
-            # Tomar los 5 errores más comunes
-            for motivo, count in contador_errores.most_common(5):
-                errores_resumen.append({
-                    'motivo': motivo[:150],  # Limitar longitud
-                    'count': count
-                })
-        
+        simular = modo == 'previsualizar'
+        importacion = importar_equipos_excel(
+            archivo, request.user, tipo_nombre, simular=simular, correcciones=correcciones
+        )
+
+        errores_detalle = list(getattr(importacion, 'errores_detalle', []) or [])
+        contador_errores = Counter(error['motivo'] for error in errores_detalle)
+        errores_resumen = [
+            {'motivo': motivo[:150], 'count': count}
+            for motivo, count in contador_errores.most_common(5)
+        ]
+
         return JsonResponse({
             'success': importacion.estado == 'COMPLETADO',
+            'preview': simular,
+            'firma': firma,
             'message': importacion.observaciones,
+            'total_filas': importacion.total_filas,
             'exitosas': importacion.exitosas,
             'fallidas': importacion.fallidas,
-            'importacion_id': importacion.id,
+            'creadas': getattr(importacion, 'creadas', 0),
+            'actualizadas': getattr(importacion, 'actualizadas', 0),
+            'sin_cambios': getattr(importacion, 'sin_cambios', 0),
+            'con_advertencia': getattr(importacion, 'con_advertencia', 0),
+            'advertencias': list(getattr(importacion, 'advertencias_detalle', []) or []),
+            'ejemplos': getattr(importacion, 'ejemplos', {}),
+            'errores': errores_detalle,
+            'importacion_id': None if simular else importacion.id,
             'errores_resumen': errores_resumen,
             'warnings': list(getattr(importacion, 'warnings', []) or [])[:40],
         })
@@ -3160,6 +3419,53 @@ def importacion_errores_view(request, pk):
     }
     
     return render(request, 'importaciones/errores.html', context)
+
+
+@login_required
+@admin_or_administrativo
+def importacion_errores_excel_view(request, pk):
+    """Excel con las filas fallidas: fila, motivo y las columnas originales."""
+    import json as _json
+
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill
+
+    importacion = get_object_or_404(ImportacionExcel, pk=pk)
+    errores = list(importacion.errores.all().order_by('numero_fila'))
+    filas = []
+    columnas = []
+    for error in errores:
+        try:
+            datos = _json.loads(error.data_cruda or '{}')
+        except (TypeError, ValueError):
+            datos = {}
+        if not isinstance(datos, dict):
+            datos = {}
+        for col in datos:
+            if col not in columnas:
+                columnas.append(col)
+        filas.append((error, datos))
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = 'Errores'
+    ws.append(['Fila', 'Motivo'] + columnas)
+    for celda in ws[1]:
+        celda.font = Font(bold=True, color='FFFFFF')
+        celda.fill = PatternFill('solid', fgColor='C0392B')
+    for error, datos in filas:
+        ws.append([error.numero_fila, error.motivo] + [
+            '' if datos.get(col) is None else str(datos.get(col)) for col in columnas
+        ])
+    ws.column_dimensions['B'].width = 70
+    ws.freeze_panes = 'A2'
+
+    response = HttpResponse(
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    )
+    response['Content-Disposition'] = f'attachment; filename="errores_importacion_{importacion.pk}.xlsx"'
+    wb.save(response)
+    return response
 
 
 @login_required
@@ -3586,12 +3892,23 @@ def profile_view(request):
 def usuarios_list_view(request):
     """Listar todos los usuarios activos y pasar roles para filtro select"""
     from usuarios.models import Usuario
+    q = (request.GET.get('q') or '').strip()
     usuarios = Usuario.objects.filter(is_active=True).order_by('nombre_interno')
+    if q:
+        usuarios = usuarios.filter(
+            Q(rut__icontains=q)
+            | Q(nombre__icontains=q)
+            | Q(apellido__icontains=q)
+            | Q(email__icontains=q)
+            | Q(nombre_interno__icontains=q)
+            | Q(rol__icontains=q)
+        )
     roles_order = ['ADMIN', 'ADMINISTRATIVO', 'SUPERVISOR', 'TECNICO', 'GERENCIA', 'AUDITOR', 'SOLO_LECTURA', 'PREVENCIONISTA']
     context = {
         'usuarios': usuarios,
         'roles_order': roles_order,
         'total_usuarios': usuarios.count(),
+        'q': q,
         'seccion_usuarios': 'interno',
     }
     return render(request, 'usuarios/list.html', context)
@@ -5973,17 +6290,32 @@ def _tecnico_visible_moreapp(registro):
     return tecnico_responsable_visible(registro)
 
 
+def _nombres_tecnico_visible(qs):
+    """{id: técnico visible en minúsculas}. Abre el informe completo solo si no tiene el dato guardado."""
+    nombres = {}
+    faltan = []
+    for pk, nombre in qs.order_by().values_list('pk', 'datos_procesados__tecnico_responsable').iterator(chunk_size=500):
+        nombre = str(nombre or '').strip()
+        if nombre and nombre[:1] not in '{[':
+            nombres[pk] = nombre.casefold()
+        else:
+            faltan.append(pk)
+    for i in range(0, len(faltan), 500):
+        lote = qs.model.objects.filter(pk__in=faltan[i:i + 500]).only('id', 'datos_procesados', 'datos_recibidos')
+        for reg in lote:
+            nombres[reg.pk] = _tecnico_visible_moreapp(reg).casefold()
+    return nombres
+
+
 def _ids_por_tecnico_visible(qs, textos):
     """IDs cuyo técnico responsable visible contiene alguno de los textos."""
     needles = [str(texto or '').strip().casefold() for texto in textos if str(texto or '').strip()]
     if not needles:
         return []
-    ids = []
-    for reg in qs.only('id', 'datos_procesados', 'datos_recibidos').iterator(chunk_size=200):
-        nombre = _tecnico_visible_moreapp(reg).casefold()
-        if nombre and any(needle in nombre for needle in needles):
-            ids.append(reg.pk)
-    return ids
+    return [
+        pk for pk, nombre in _nombres_tecnico_visible(qs).items()
+        if nombre and any(needle in nombre for needle in needles)
+    ]
 
 
 def _calcular_adv_breakdown(model_class):
@@ -6786,6 +7118,15 @@ def reportes_moreapp_informes_list(request):
     return render(request, 'reportes/integraciones_list.html', context)
 
 
+def _tecnicos_para_corregir():
+    from usuarios.models import Usuario
+
+    return list(
+        Usuario.objects.filter(rol='TECNICO', is_active=True)
+        .order_by('nombre_interno').values_list('nombre_interno', flat=True)
+    )
+
+
 @login_required
 def reportes_moreapp_detalle(request, pk):
     """Detalle de un registro MoreApp individual."""
@@ -6799,12 +7140,6 @@ def reportes_moreapp_detalle(request, pk):
     registro = get_object_or_404(IntegracionMoreApp, pk=pk, eliminado=False)
     datos_procesados = registro.datos_procesados if isinstance(registro.datos_procesados, dict) else {}
     resultado_operativo = datos_procesados.get('resultado_operativo', {}) if isinstance(datos_procesados, dict) else {}
-
-    bloqueos_operativos = _extraer_bloqueos_operativos_registro(registro)
-    pendientes_revision = [
-        bloqueo for bloqueo in bloqueos_operativos
-        if bloqueo.get('origen') == 'pendiente_revision'
-    ]
 
     movimientos_operativos = list(
         MovimientoInventario.objects.filter(
@@ -6872,8 +7207,23 @@ def reportes_moreapp_detalle(request, pk):
         respuestas_desde_registro,
     )
 
+    from web.informe_revision import (
+        ESTADOS_ABIERTOS,
+        campos_corregibles,
+        grupos_de_datos,
+        revisar_informe,
+    )
+    from web.informe_secciones import campos_sin_rellenar, informe_por_secciones
     from web.validacion_asignacion import usuario_puede_validar_informe
     from web.validacion_informes import fecha_envio_moreapp
+
+    puede_validar = usuario_puede_validar_informe(request.user, registro)
+    puede_operar = request.user.rol in ('ADMIN', 'ADMINISTRATIVO')
+    completo = informe_moreapp_completo(registro)
+    puede_corregir = bool(
+        puede_operar and puede_validar and completo and registro.estado_revision in ESTADOS_ABIERTOS)
+    revision = revisar_informe(registro, simular=puede_corregir)
+    campos_correccion = campos_corregibles(registro, revision) if puede_corregir else []
 
     registro.fecha_envio = fecha_envio_moreapp(registro)
     nombre_tecnico = _tecnico_visible_moreapp(registro)
@@ -6894,25 +7244,40 @@ def reportes_moreapp_detalle(request, pk):
         datos_procesados,
         moreapp_fotos,
     )
+    # El encabezado ya dice cliente, técnico y fecha: no se repiten más abajo.
+    from integraciones.reader import cliente_visible_desde_informe
+    codigo_cliente, nombre_cliente = cliente_visible_desde_informe(registro)
+    encabezado = [str(texto) for texto in (
+        nombre_cliente or codigo_cliente, nombre_tecnico, informe_vista.get('fecha_trabajo')) if texto]
+    en_encabezado = {texto.casefold() for texto in encabezado}
+    resumen = [item for item in informe_vista.get('resumen') or []
+               if str(item['value']).casefold() not in en_encabezado
+               and not (item['label'] == 'Cliente' and encabezado and (nombre_cliente or codigo_cliente))]
+    secciones = informe_por_secciones(registro, encabezado + [
+        parte for item in resumen for parte in [item['value']] + str(item['value']).split(' · ')])
     return render(request, 'reportes/integracion_detalle.html', {
+        'encabezado': encabezado,
+        'secciones': secciones,
+        'sin_rellenar': campos_sin_rellenar(registro),
         'registro': registro,
         'registro_delete_url': registro_delete_url,
         'resultado_operativo': resultado_operativo,
-        'pendientes_revision': pendientes_revision,
-        'bloqueos_operativos': bloqueos_operativos,
         'movimientos_operativos': movimientos_operativos,
-        'mostrar_panel_operativo': request.user.rol in ('ADMIN', 'ADMINISTRATIVO'),
-        'puede_validar_informe': usuario_puede_validar_informe(request.user, registro),
-        'informe_completo': informe_moreapp_completo(registro),
-        'es_alerta_critica': (
-            'ALERTA_CRITICA' in str(registro.descripcion_alerta or '').upper()
-            or any(b.get('es_critica') for b in bloqueos_operativos)
-        ),
+        'mostrar_panel_operativo': puede_operar,
+        'puede_validar_informe': puede_validar,
+        'informe_completo': completo,
+        'puede_corregir': puede_corregir,
+        'revision': revision,
+        'campos_correccion': campos_correccion,
+        'hay_correcciones': any(campo['corregido'] for campo in campos_correccion),
+        'tecnicos_opciones': _tecnicos_para_corregir() if puede_corregir else [],
+        'es_alerta_critica': any(p['critica'] for p in revision['problemas']),
+        'grupos_datos': [] if secciones else grupos_de_datos(registro, resumen),
         'moreapp_geo': moreapp_geo,
         'moreapp_fotos': moreapp_fotos,
         'moreapp_fotos_disponibles': sum(1 for f in moreapp_fotos if f.get('disponible')),
         'respuestas_formulario': informe_vista.get('respuestas') or [],
-        'informe_resumen': informe_vista.get('resumen') or [],
+        'informe_resumen': resumen,
         'informe_fotos': informe_vista.get('fotos') or [],
         'informe_geo_campos': informe_vista.get('geo_campos') or [],
         'informe_fecha_trabajo': informe_vista.get('fecha_trabajo') or '',
@@ -7185,8 +7550,23 @@ def auditoria_list_view(request):
         request.GET.get('referencia', '').strip()
         or request.GET.get('entity_id', '').strip()
     )
+    q = (request.GET.get('q') or '').strip()
 
     qs = AuditLog.objects.select_related('actor').order_by('-updated_at', '-created_at')
+    if q:
+        qs = qs.filter(
+            Q(action__icontains=q)
+            | Q(entity__icontains=q)
+            | Q(entity_id__icontains=q)
+            | Q(field_name__icontains=q)
+            | Q(old_value__icontains=q)
+            | Q(new_value__icontains=q)
+            | Q(reason__icontains=q)
+            | Q(actor__nombre_interno__icontains=q)
+            | Q(actor__nombre__icontains=q)
+            | Q(actor__apellido__icontains=q)
+            | Q(actor__rut__icontains=q)
+        )
     if entity:
         qs = qs.filter(entity__iexact=entity) if entity in ENTIDAD_LABELS else qs.filter(entity__icontains=entity)
     if action:
@@ -7225,6 +7605,7 @@ def auditoria_list_view(request):
         'entity': entity,
         'action': action,
         'referencia': referencia,
+        'q': q,
         'total': qs.count(),
         'acciones_opciones': acciones_opciones,
         'entidades_opciones': entidades_opciones,
